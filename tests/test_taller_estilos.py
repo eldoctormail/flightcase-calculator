@@ -173,11 +173,21 @@ def test_tapa_baja_y_bandejas_euro():
     assert estilos.aplicar(dict(p, cajones=[[200, 0]]), por_id["bandejas_euro"], D)["cajones"] == [[200, 0]]
 
 
-def test_rack_de_audio_nuevo_sale_igual_al_del_generador():
-    """El estilo «Rack de audio» en un proyecto nuevo da exactamente el rack_audio.scad de Javier."""
+DEL_TALLER = ["rack_audio", "rack_dsnake", "anvil_tablero_absen", "anvil_absen", "anvil_tablero_electrico",
+              "anvil_acc_electricos"]
+
+
+@pytest.mark.parametrize("caso", DEL_TALLER)
+@pytest.mark.parametrize("anterior", [None] + DEL_TALLER)
+def test_case_del_taller_nuevo_sale_igual_al_del_generador(caso, anterior):
+    """Cada case del generador de OpenSCAD, en un proyecto nuevo, da exactamente su .scad; también si antes se
+    había elegido otro (no quedan restos del perfil de cierre, las manijas, etc.)."""
     from test_taller_golden import _filas
-    golden = json.loads((GOLDEN / "rack_audio.json").read_text(encoding="utf-8"))
-    q = estilos.aplicar(dict(D), estilos.buscar("rack_audio"), D, con_medidas=True)
+    golden = json.loads((GOLDEN / f"{caso}.json").read_text(encoding="utf-8"))
+    p = dict(D)
+    if anterior:
+        p = estilos.aplicar(p, estilos.buscar(anterior), D)
+    q = estilos.aplicar(p, estilos.buscar(caso), D, con_medidas=True)
     esperado = dict(D)
     esperado.update(golden["params"])
     for k, v in golden["params"].items():

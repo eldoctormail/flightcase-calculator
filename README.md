@@ -12,7 +12,7 @@ Programa de escritorio (Python + PySide6 + OpenGL) para diseñar y fabricar flig
 - **Interior de placa a placa o de metal a metal** (`medida_interior`): los perfiles de cierre y el perfil híbrido tienen una pata por dentro de la placa que se come un poco de la boca. De placa a placa (como siempre), la app avisa si un equipo no pasa entre las patas; de metal a metal, el case crece lo justo (la pata sale del catálogo, dato `pata_int`, o de `cierre_pata_int` / `hibrido_pata_int`). Con perfil híbrido crecen también los altos.
 - **Fórmulas** (Medidas → Fórmulas): medidas que se calculan a partir de otras, como en una planilla. Cada fila es un nombre y una fórmula: si el nombre es un parámetro del case (`int_alto_cuerpo`, `int_alto_tapa`, `ruedas`…) ese campo toma el valor y queda bloqueado (al pasar el mouse dice la fórmula); si no, es una variable propia para usar en las otras (`alto_equipo = 88`, `int_alto_cuerpo = alto_equipo + 2 * 15`). Se puede usar + − × ÷ y `^`, coma decimal, paréntesis, `min`, `max`, `round`, `ceil`, `floor`, `abs`, `sqrt`, comparaciones y `a if condición else b`. El orden de las filas no importa; si una fórmula tiene un error o se usa a sí misma en círculo, aparece un aviso y no se aplica. Debajo de la tabla se ve lo que dio cada una. Se guardan en el `.scad` como `formulas`.
 - **Editor del case**: todos los parámetros del generador, agrupados como en `flightcase.scad`, con su explicación al pasar el mouse. Paneles, perfiles, herrajes y avisos se recalculan al instante.
-- **Tipos de case** en siete grupos (Estándar, Broadcast, Clamshell, Apertura frontal, Racks, Tapas slam y Especiales), cada uno con su armado: dónde se parte la tapa, cómo se juntan los perfiles y qué medidas van atadas. Más tus estilos propios guardados.
+- **Tipos de case** en ocho grupos (Estándar, Broadcast, Clamshell, Apertura frontal, Racks, Anvils del taller, Tapas slam y Especiales), cada uno con su armado: dónde se parte la tapa, cómo se juntan los perfiles y qué medidas van atadas. Más tus estilos propios guardados.
 - **Interiores**: espuma en capas con calados rectangulares, redondos o con el contorno de un dibujo, huecos para los dedos, cajones, rack 19" y chequeos de choques.
 - **Ruedas a elección**: giratorias, fijas, con freno o freno total de 75 a 150 mm (2 giratorias con freno + 2 fijas para que el case vaya derecho), **cazoletas** embutidas en el piso que bajan el case, o **base suelta** (wheel board) con marco de ángulo donde se apoya el case sin perforar el piso.
 - **Piezas sueltas desde el 3D**: un clic en un esquinero, un ángulo o un panel lo elige (queda resaltado) y abajo de la vista aparece un cuadro para cambiar esa pieza sola: otro modelo del catálogo (por ejemplo cantoneras apilables sólo en las 4 puntas de la tapa), otro color, o sacarla. «Cambiar» aplica lo mismo a las de la tapa, a las del otro lado o a todas. En un panel se elige la placa y el color. Los ángulos que llegan a un esquinero más grande o más chico se cortan a su medida, y la lista de corte, los herrajes, los remaches, las perforaciones del DXF, los planos, el peso y el STEP siguen a cada pieza. Queda guardado en el `.scad` como `piezas` (Herrajes → Piezas sueltas).
@@ -215,7 +215,7 @@ Arriba de la pestaña Taller, **Estilo de case** aplica una forma de armado sobr
 
 Si querés guardar **una sola parte** del armado, cada sección del panel (Placa, Ruedas, Cierres mariposa, Interior: equipos y espuma, Herrajes del catálogo…) tiene a la derecha del título un botón **Guardar / cargar ▾**. *Guardar esta sección…* guarda con un nombre los valores de esa sección y nada más; *Cargar «…»* los pone en el case que tengas abierto sin tocar el resto (se deshace con Ctrl+Z). Las medidas nunca entran, y las listas del case (equipos, cajones, bandejas, equipos del rack, piezas extra) sólo si decís que sí al guardar. Se guardan en tu carpeta de datos (`taller_configuraciones.json`).
 
-Los tipos de case vienen en siete grupos, con nombres en español:
+Los tipos de case vienen en ocho grupos, con nombres en español:
 
 ![Tipos de case en la pantalla de inicio](captura-tipos-de-case.png)
 
@@ -225,10 +225,12 @@ Los tipos de case vienen en siete grupos, con nombres en español:
 | Broadcast | Producción (rack adelante y atrás, tapas de acceso arriba), trasera cerrada con cubierta, trasera cerrada con paneles |
 | Clamshell | Clamshell, clamshell izquierda/derecha, tapa arriba y abajo, acostado con dos tapas |
 | Apertura frontal | Tapa adelante, puerta doble, puertas dobles y tapa arriba, tapa adelante y arriba, bandejas euro |
-| Racks | Una tapa, dos tapas, puertas, tapas de acceso, cubierta, inclinado para mezcladora, rack slam, funda de rack |
+| Racks | Una tapa, dos tapas, puertas, tapas de acceso, cubierta, rack de audio, rack D-Snake, inclinado para mezcladora, rack slam, funda de rack |
+| Anvils del taller | Tablero Absen con ruedas, Absen sin ruedas, tablero eléctrico, accesorios eléctricos |
 | Tapas slam | Baúl HD con tapa slam, tapa slam doble, tapa slam adelante, adelante y atrás |
 | Especiales | Case partido con tapas partidas, rack para mezcladora 2, base de ruedas suelta (castor board), baúl para guitarras |
 
+- **Rack de audio, rack D-Snake y anvils del taller**: son los cases del generador de OpenSCAD. Al empezar un proyecto desde la pantalla de inicio salen con sus medidas; elegidos en el Taller se arman sobre las medidas del proyecto.
 - **Tapas slam** (`forma = slam`): tapas y puertas planas a ras, en un marco de perfil slam a inglete, con bisagra de piano y cierres slam embutidos (calado en la tapa y contragancho en el marco). Caras: arriba, adelante, adelante y atrás, o arriba y adelante; con dos hojas, la primera se traba con pasadores y lleva el tope donde cierra la segunda.
 - **Lidmaker y basemaker**: con `tapa_plana = lidmaker` la tapa de arriba va suelta en un marco de perfil lidmaker y la traban cierres mariposa en las paredes, sin bisagras. Con `basemaker` el piso va encastrado en un marco de perfil basemaker, sin ángulos abajo.
 - **Rack para mezcladora 2**: el rack inclinado con `incl_rack_frente` U de rack 19" adelante, bajo la pendiente (boca calada en el frente y rieles detrás).
