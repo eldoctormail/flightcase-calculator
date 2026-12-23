@@ -94,12 +94,12 @@ def datos_case(res: ResultadoTaller, malla: Malla3D) -> List[Tuple[str, str]]:
     info = d["info"]
     ext = [float(x) for x in info["exterior"]]
     mundo = [float(x) for x in info.get("mundo", [ext[0], ext[1], ext[2] + ext[3]])]
-    inte = [float(x) for x in info["interior"]]
+    inte = res.valores["int_mundo"]      # como el exterior: parado, y con las tapas
     pts = _vertices(malla)
     total = pts.max(axis=0) - pts.min(axis=0) if len(pts) else np.zeros(3)
     filas = [
         ("Exterior (ancho x prof. x alto)", f"{_fmt(mundo[0])} x {_fmt(mundo[1])} x {_fmt(mundo[2])} mm"),
-        ("Interior (ancho x prof. x alto)", " x ".join(_fmt(x) for x in inte[:3]) + " mm"),
+        ("Interior (ancho x prof. x alto)", " x ".join(_fmt(x) for x in inte) + " mm"),
         ("Medida total (con herrajes y ruedas)", " x ".join(_fmt(round(x)) for x in total) + " mm"),
         ("Placa", str(info.get("material", ""))),
     ]

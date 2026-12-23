@@ -51,6 +51,26 @@ def test_hoja_del_case_en_pdf(qapp, tmp_path):
     assert filas["Peso aproximado"].endswith("kg")
 
 
+@pytest.mark.parametrize("params, interior", [
+    ({}, (600, 400, 330)),                                                       # cuerpo 250 + tapa 80
+    (dict(orientacion="frontal", tapas=2, int_ancho=515, int_prof=1100, int_alto_cuerpo=720, int_alto_tapa=105),
+     (515, 930, 1100)),                                                          # rack de audio
+    (dict(orientacion="frontal", tapas=2, int_alto_tapa2=50), (600, 380, 400)),
+    (dict(orientacion="horizontal", tapas=2), (410, 400, 600)),
+    (dict(forma="slam", orientacion="frontal"), (600, 330, 400)),
+    (dict(forma="slam"), (600, 400, 330)),
+])
+def test_interior_en_el_mismo_orden_que_el_exterior(params, interior):
+    """Ancho x prof. x alto con el case parado como se usa, igual que la fila del exterior."""
+    from flightcase.taller.hoja import datos_case
+    res = calcular(params)
+    filas = dict(datos_case(res, malla_3d(res, Opciones3D())))
+    medidas = [float(x) for x in filas["Interior (ancho x prof. x alto)"].removesuffix(" mm").split(" x ")]
+    exterior = [float(x) for x in filas["Exterior (ancho x prof. x alto)"].removesuffix(" mm").split(" x ")]
+    assert medidas == pytest.approx(interior)
+    assert all(0 < e - i < 40 for e, i in zip(exterior, medidas))
+
+
 def test_render_transparente_no_borra_lo_blanco(qapp):
     """Con fondo transparente, una pieza blanca (un rótulo) sigue siendo opaca."""
     from flightcase.taller.render import imagen

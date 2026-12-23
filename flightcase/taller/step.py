@@ -125,6 +125,43 @@ def _es_plana(pts: Sequence[Vec]) -> bool:
     return all(abs(_punto(n, p) - d0) < 1e-3 for p in pts)
 
 
+def _adentro(p: Sequence[float], pol: Sequence[Sequence[float]]) -> bool:
+    """True si el punto (en el plano) está dentro del polígono."""
+    dentro = False
+    for i, a in enumerate(pol):
+        b = pol[i - 1]
+        if (a[1] > p[1]) != (b[1] > p[1]) and p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]:
+            dentro = not dentro
+    return dentro
+
+
+def _se_pisan(a: Sequence[Sequence[float]], b: Sequence[Sequence[float]]) -> bool:
+    """True si dos contornos del mismo plano se tocan, se cruzan o uno está dentro del otro.
+    Se compara el contorno real y no su rectángulo: los tornillos de un conector D caen en las
+    esquinas del rectángulo de su calado redondo, pero no lo tocan."""
+    if any(max(p[i] for p in a) < min(p[i] for p in b) or max(p[i] for p in b) < min(p[i] for p in a)
+           for i in (0, 1)):
+        return False
+
+    def lado(p, q, r) -> float:
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    def entre(p, q, r) -> bool:     # r, alineado con p-q, cae en el segmento
+        return min(p[0], q[0]) <= r[0] <= max(p[0], q[0]) and min(p[1], q[1]) <= r[1] <= max(p[1], q[1])
+
+    for i, p in enumerate(a):
+        q = a[i - 1]
+        for j, r in enumerate(b):
+            t = b[j - 1]
+            l1, l2, l3, l4 = lado(p, q, r), lado(p, q, t), lado(r, t, p), lado(r, t, q)
+            if l1 * l2 < 0 and l3 * l4 < 0:
+                return True
+            if (l1 == 0 and entre(p, q, r)) or (l2 == 0 and entre(p, q, t)) \
+                    or (l3 == 0 and entre(r, t, p)) or (l4 == 0 and entre(r, t, q)):
+                return True
+    return _adentro(a[0], b) or _adentro(b[0], a)
+
+
 def _agujeros_del_panel(V: _Vertices, caras: List[Cara], agujeros: List[List[Vec]],
                         nombre: str, avisos: List[str]) -> None:
     """Perfora una caja (6 caras) con los calados pasantes, que están sobre una de sus caras."""
@@ -158,9 +195,7 @@ def _agujeros_del_panel(V: _Vertices, caras: List[Cara], agujeros: List[List[Vec
         if not (bx0 + 0.05 < x0 and x1 < bx1 - 0.05 and by0 + 0.05 < y0 and y1 < by1 - 0.05):
             avisos.append(f"{nombre}: un calado toca el borde del panel; no se perforó en el STEP.")
             continue
-        if any(not (x1 < o[0] or o[1] < x0 or y1 < o[2] or o[3] < y0) for o in
-               [(min(q[0] for q in pp), max(q[0] for q in pp), min(q[1] for q in pp), max(q[1] for q in pp))
-                for _, _, pp in [(a, b, [plano(p) for p in c]) for a, b, c in validos]]):
+        if any(_se_pisan(p2, [plano(p) for p in otro]) for _, _, otro in validos):
             avisos.append(f"{nombre}: dos calados se pisan; se perforó sólo el primero en el STEP.")
             continue
         validos.append((f_out, f_in, ag))

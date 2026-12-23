@@ -9,7 +9,7 @@ import pytest
 
 from flightcase.taller.geometria import malla_3d
 from flightcase.taller.modelo import calcular
-from flightcase.taller.step import cuerpo_de_solido, cuerpos, exportar_step, texto_step
+from flightcase.taller.step import _se_pisan, cuerpo_de_solido, cuerpos, exportar_step, texto_step
 
 GOLDEN = sorted((Path(__file__).parent / "golden" / "taller").glob("*.json"))
 VALIJA = dict(int_ancho=600, int_prof=400, int_alto_cuerpo=250, int_alto_tapa=80)
@@ -169,3 +169,34 @@ def test_herrajes_a_mano_y_logos(tmp_path):
     # todas las caras de la vista 3D salen en algún sólido (nada queda afuera del STEP)
     assert sum(s.hasta - s.desde for s in malla.solidos) == len(malla.faces)
     assert not avisos
+
+
+def test_conectores_d_con_sus_tornillos():
+    """Los tornillos de un conector D están en las esquinas del rectángulo de su calado redondo,
+    sin tocarlo: se perforan todos y no se avisa que se pisan."""
+    refs = ["CON-TRUE1-IN", "CON-XLR3-H", "CON-ETHERCON"]      # powerCON TRUE1, XLR hembra y etherCON
+    res = calcular({"manijas": False, "herrajes_manuales": [[r, "frente", 200 + 34 * i, 120]
+                                                            for i, r in enumerate(refs)]})
+    avisos = []
+    malla = malla_3d(res)
+    lista = cuerpos(malla, avisos)
+    assert not avisos and all(c.cerrado for c in lista)
+    so = next(s for s in malla.solidos if len(s.agujeros) == 9)       # 3 calados y 6 tornillos
+    c = cuerpo_de_solido(malla, so)
+    assert sum(len(cara) - 1 for cara in c.caras) == 2 * 9
+
+
+def test_se_pisan_mira_el_contorno_real():
+    def circulo(x, y, r):
+        return [(x + r * math.cos(i * math.pi / 12), y + r * math.sin(i * math.pi / 12)) for i in range(24)]
+
+    def rect(x, y, w, h):
+        return [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+    calado = circulo(0, 0, 12)
+    assert not _se_pisan(calado, circulo(9.5, 12, 1.6))      # en la esquina del rectángulo, sin tocar
+    assert _se_pisan(calado, circulo(9.5, 9.5, 2))           # se cruzan
+    assert _se_pisan(calado, circulo(0, 0, 2)) and _se_pisan(circulo(0, 0, 2), calado)     # uno adentro del otro
+    assert _se_pisan(calado, calado)                         # repetido
+    assert _se_pisan(rect(0, 0, 10, 10), rect(10, 0, 5, 10))         # pegados
+    assert _se_pisan(rect(0, 0, 10, 2), rect(4, -4, 2, 10))          # en cruz
+    assert not _se_pisan(rect(0, 0, 10, 10), rect(11, 0, 5, 10))
