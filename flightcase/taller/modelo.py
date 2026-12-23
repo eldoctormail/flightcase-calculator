@@ -1319,11 +1319,17 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
                                       " m² de forro (a las dos caras: forro y placa)"), ""))
         A += _forro.avisos
 
+    # interior como queda parado el case (ancho, profundidad, alto), con las tapas incluidas
+    int_cierre = int_alto_cuerpo + int_alto_tapa
+    if _2t:
+        int_cierre += int_alto_tapa if int_alto_tapa2 < 0 else int_alto_tapa2
+    int_mundo = ((int_ancho, int_cierre, int_prof) if _fr else (int_cierre, int_prof, int_ancho) if _hz else
+                 (int_ancho, int_prof, int_cierre))
     res = ResultadoTaller(
         info=info, paneles=paneles, calados=calados, marcas=marcas, perfiles=perfiles, extras=extras_p,
         herrajes=herrajes, panelmat=panelmat, bandejas=bandejas_out, avisos=A,
         valores={"ext_ancho": ext_ancho, "ext_prof": ext_prof, "ext_alto": ext_alto, "pared": pared,
-                 "placa_largo": E_placa_largo, "placa_ancho": E_placa_ancho, "placa_esp": E_placa_esp,
+                 "int_mundo": int_mundo, "placa_largo": E_placa_largo, "placa_ancho": E_placa_ancho, "placa_esp": E_placa_esp,
                  "placa_material": E_placa_material, "placa_kerf": placa_kerf, "placa_margen": placa_margen,
                  "barra_largo": barra_largo, "sierra_kerf": sierra_kerf, "cantidad_cases": cantidad_cases,
                  "remache_ref": E_remache_ref, "materiales_paneles": _mat_pan, "geo": geo, "interiores": interior, "manuales": manuales,

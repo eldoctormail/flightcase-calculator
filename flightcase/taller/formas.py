@@ -455,6 +455,10 @@ class _Armado:
                "geo": geo_base, "interiores": interior, "manuales": None, "forma": forma,
                "perforacion": self._perforacion()}
         val.update(valores)
+        # interior como queda parado el case (ancho, profundidad, alto), con la tapa incluida
+        parado = forma == "funda" or (forma == "slam" and P.get("orientacion") == "frontal")
+        cierre = inte[2] + inte[3]
+        val["int_mundo"] = (inte[0], cierre, inte[1]) if parado else (inte[0], inte[1], cierre)
         herrajes = [Herraje(*h) for h in self.H]
         return ResultadoTaller(info=info, paneles=self.paneles, calados=self.calados, marcas=self.marcas,
                                perfiles=self.perfiles, extras=extras_p, herrajes=herrajes, panelmat=self.panelmat,
