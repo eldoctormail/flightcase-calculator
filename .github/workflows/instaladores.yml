@@ -31,17 +31,29 @@ jobs:
         include:
           - os: windows-latest
             name: Windows
+            shell: pwsh
           - os: macos-latest
             name: macOS-AppleSilicon
-          - os: macos-15-intel
+            maquina: arm64
+            shell: bash
+          # El de Intel también se arma en una Mac Apple Silicon, todo corriendo en x86_64 con
+          # Rosetta: GitHub casi nunca consigue una Mac Intel libre y cancelaba el trabajo.
+          - os: macos-latest
             name: macOS-Intel
+            maquina: x86_64
+            python: x64
+            shell: arch -x86_64 /bin/bash -eo pipefail {0}
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
+          architecture: ${{ matrix.python }}   # vacío: la de la máquina
 
       - name: Versión
         shell: bash
@@ -72,6 +84,19 @@ jobs:
         shell: pwsh
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:APP_VERSION" packaging\windows_installer.iss
+
+      - name: Probar la app de macOS
+        if: runner.os == 'macOS'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          APP="dist/LBD Flightcase Maker.app/Contents/MacOS/LBD Flightcase Maker"
+          echo "Arquitectura: $(lipo -archs "$APP") (tiene que ser ${{ matrix.maquina }})"
+          [ "$(lipo -archs "$APP")" = "${{ matrix.maquina }}" ]
+          "$APP" & PID=$!
+          sleep 25
+          kill -0 $PID || { echo "::error::La app se cerró sola al abrirla"; exit 1; }
+          kill $PID
 
       - name: Imagen DMG de macOS
         if: runner.os == 'macOS'
