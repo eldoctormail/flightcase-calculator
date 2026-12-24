@@ -92,7 +92,7 @@ def test_pagina_del_fabricante():
 
 @pytest.mark.parametrize("archivo,esperado", [
     ("L905-915K.STEP", "L905/915K"), ("Penn Elcom L905-915K latch.step", "L905/915K"), ("h7149z.stp", "H7149Z"),
-    ("W0990_V6.zip", "W0990-V6"), ("C1374-10.step", "C1374/10"), ("C1374.step", "C1374"),
+    ("W0990_V6.zip", "W0990-V6"), ("Penn Elcom-L905-915 New.STEP", "L905/915Z"), ("C1374-10.step", "C1374/10"), ("C1374.step", "C1374"),
 ])
 def test_reconoce_el_codigo(archivo, esperado):
     filas = C.filas_actuales()
@@ -255,3 +255,214 @@ def test_ventana_del_catalogo_y_selector(tmp_path, monkeypatch):
     refs = [h.cmb_ref.itemData(i) for i in range(h.cmb_ref.count())]
     assert "H7149Z" in refs and "08-3412" not in refs
     w.close()
+
+
+# cazoleta en dos mitades que se tocan en la junta: la del cuerpo (65 mm) lleva la mariposa
+PARTIDO = [(-51, -52, 0, 51, 13, 1.2), (-39, -41, -13, 39, 13, 0), (-51, 13, 0, 51, 52, 1.2), (-39, 13, -13, 39, 41, 0)]
+
+
+@pytest.mark.parametrize("orden,signos", [((0, 1, 2), (1, 1, 1)), ((0, 1, 2), (-1, -1, 1)), ((1, 0, 2), (1, -1, 1)),
+                                          ((1, 0, 2), (-1, 1, 1)), ((2, 0, 1), (1, 1, 1))])
+def test_el_cierre_va_con_la_tapa_arriba(tmp_path, orden, signos):
+    m = _malla(tmp_path, _girar(PARTIDO, orden, signos))
+    f = {"ref": "X", "categoria": "cierre", "datos": {"tipo": "embutido"}}
+    modelos3d.poner_modelo(f, "x.step", m)
+    d = f["datos"]
+    assert d["modelo_adentro"] == 13
+    M = modelos3d.orientacion(m, d["modelo_frente"], 13, float(d.get("modelo_giro", 0)))
+    q = m.vertices @ M[:3, :3].T + M[:3, 3]
+    # la junta queda 13 mm arriba del centro: la mitad más chica, la de la tapa, va hacia arriba
+    assert np.isclose(q[:, 1], 13, atol=0.01).any() and not np.isclose(q[:, 1], -13, atol=0.01).any()
+
+
+# ---------------------------------------------------------------- calado partido entre cuerpo y tapa
+
+L905 = {"ref_cierre": "L905/915Z", "int_ancho": 700, "int_prof": 450, "int_alto_cuerpo": 350}
+
+
+def _de_cierre(res):
+    grupo = {p.id: p.grupo for p in res.paneles}
+    cals = [c for c in res.calados if c.tipo.startswith("cierre")]
+    return [c for c in cals if not grupo[c.panel].startswith("tapa")], [c for c in cals if grupo[c.panel].startswith("tapa")]
+
+
+def _contorno_dxf(texto):
+    """Puntas de las líneas y arcos de la capa 0, para ver que el borde cierra."""
+    import math
+    v = [x.strip() for x in texto.splitlines()]
+    puntas, i = [], 0
+    while i < len(v) - 1:
+        if v[i] == "0" and v[i + 1] in ("LINE", "ARC"):
+            tipo, campos, j = v[i + 1], {}, i + 2
+            while v[j] != "0":
+                campos[v[j]] = v[j + 1]
+                j += 2
+            f = {k: float(x) for k, x in campos.items() if k != "8"}
+            if tipo == "LINE":
+                puntas += [(f["10"], f["20"]), (f["11"], f["21"])]
+            else:
+                puntas += [(f["10"] + f["40"] * math.cos(math.radians(a)), f["20"] + f["40"] * math.sin(math.radians(a)))
+                           for a in (f["50"], f["51"])]
+                assert (f["51"] - f["50"]) % 360 == pytest.approx(90)
+            i = j
+        else:
+            i += 1
+    return puntas
+
+
+def _cierra(puntas):
+    from collections import Counter
+    libres = list(puntas)
+    while libres:
+        p = libres.pop()
+        k = next((i for i, q in enumerate(libres) if abs(p[0] - q[0]) < 0.02 and abs(p[1] - q[1]) < 0.02), None)
+        if k is None:
+            return False
+        libres.pop(k)
+    return True
+
+
+def test_calado_partido_llega_a_los_dos_cantos():
+    res = calcular(dict(L905))
+    alto = {p.id: p.alto for p in res.paneles}
+    cuerpo, tapa = _de_cierre(res)
+    assert cuerpo and len(cuerpo) == len(tapa)
+    assert all(c.borde == "y1" and c.cy + c.alto / 2 == pytest.approx(alto[c.panel]) for c in cuerpo)
+    assert all(c.borde == "y0" and c.cy - c.alto / 2 == pytest.approx(0) for c in tapa)
+    # entre las dos muescas y la luz de la junta da el alto del calado
+    geo = res.valores["geo"]
+    assert cuerpo[0].alto + tapa[0].alto + geo["cierre_m_sup"] + geo["cierre_h_sup"] == pytest.approx(82)
+    assert any("cortar 78 mm en cada cierre" in p.descripcion for p in res.perfiles)
+    assert not [a for a in res.avisos if "calado" in a and "NO CORTAR" in a]
+
+
+def test_sin_corte_tapa_sigue_la_regla_de_siempre():
+    ref = next(f["ref"] for f in C.incluido() if f["categoria"] == "cierre" and f["datos"].get("tipo") == "embutido"
+               and not f["datos"].get("corte_tapa"))
+    res = calcular(dict(L905, ref_cierre=ref))
+    cuerpo, tapa = _de_cierre(res)
+    assert cuerpo and not tapa and not any(c.borde for c in cuerpo)
+    assert not any("en cada cierre" in p.descripcion for p in res.perfiles)
+
+
+def test_dxf_con_muescas_es_un_contorno_cerrado():
+    from flightcase.taller import produccion as PR
+    from flightcase.taller.planos import generar as gen
+    from flightcase.taller import placas
+    res = calcular(dict(L905))
+    d = PR.datos(res)
+    piezas = gen.agrupar_piezas(d)
+    con = 0
+    for pz in piezas:
+        dxf = PR.panel_dxf(pz["w"], pz["h"], pz["calados"], contorno=pz.get("contorno"))
+        assert _cierra(_contorno_dxf(dxf)), pz["nombre"]
+        n = sum(1 for c in pz["calados"] if c.get("borde"))
+        con += n
+        if n:     # cada muesca suma sus dos lados: nada cruza la boca
+            sin = PR.panel_dxf(pz["w"], pz["h"], [c for c in pz["calados"] if not c.get("borde")])
+            h, r = next((c["h"], c["r"]) for c in pz["calados"] if c.get("borde"))
+            suma = PR.largo_contornos(dxf) - PR.largo_contornos(sin)
+            assert suma == pytest.approx(n * (2 * h - 4 * r + np.pi * r), abs=0.1)
+    assert con
+    # en la placa, derecha y girada
+    pz = next(p for p in piezas if any(c.get("borde") for c in p["calados"]))
+    for rot in (False, True):
+        w, h = pz["w"], pz["h"]
+        pl = dict(L=2440, A=1220, piezas=[dict(num=pz["num"], x=10, y=10, w=w, h=h, rot=rot, dw=h if rot else w, dh=w if rot else h)])
+        assert _cierra(_contorno_dxf(placas.placa_dxf(pl, {pz["num"]: pz}, rotulos=False)))
+
+
+@pytest.mark.parametrize("extra", [
+    {}, {"tapas": 2}, {"tapas": 2, "orientacion": "horizontal"}, {"tapas": 2, "orientacion": "frontal"},
+    {"extremos_cubren": False}, {"cierre_hibrido": True, "ref_cierre_macho": "08-6203", "cierre_m_sup": 4, "cierre_h_sup": 4},
+    {"paneles_material": [["tapa", "", 12, ""]]},
+])
+def test_partido_en_3d_y_step(extra):
+    from flightcase.taller.control import calados_fuera
+    res = calcular(dict(L905, **extra))
+    cuerpo, tapa = _de_cierre(res)
+    assert cuerpo and len(cuerpo) == len(tapa) and all(c.borde for c in cuerpo + tapa)
+    assert not calados_fuera(res)
+    avisos = []
+    malla = malla_3d(res)
+    cs = cuerpos(malla, avisos)
+    assert not avisos and all(c.cerrado for c in cs)
+    # el volumen de cada panel es el de la placa menos sus calados
+    from flightcase.taller.peso import _area_calado
+    for p in res.paneles:
+        c = next((c for c in cs if c.nombre == p.nombre), None)
+        muescas = [k for k in res.calados if k.panel == p.id and k.borde]
+        if c is None or not muescas:
+            continue
+        esp = next(q.get("esp", res.valores["geo"]["espesor"]) for q in res.valores["geo"]["colocaciones"] if q["id"] == p.id)
+        area = p.ancho * p.alto - sum(_area_calado(k) for k in res.calados if k.panel == p.id)
+        assert c.volumen() == pytest.approx(area * esp, rel=2e-3)
+    # el perfil no pasa por delante de los cierres: cada aro queda en tramos
+    sin = malla_3d(calcular(dict(L905, **extra, ref_cierre="L905/915Z", cierres_laterales="no")))
+    n = lambda m: sum(1 for s in m.solidos if s.nombre == "Perfil de cierre")
+    assert n(malla) > 8 and n(malla) >= n(sin)
+
+
+def test_remaches_del_cierre_partido():
+    from flightcase.taller.perforaciones import calcular as perforar
+    res = calcular(dict(L905))
+    ag = perforar(res)
+    cuerpo, tapa = _de_cierre(res)
+    m = next(c for c in tapa if c.panel == "tapa_frente")
+    sup = res.valores["geo"]["cierre_h_sup"]
+    pos = {(round(a.x - m.cx, 1), round(a.y + sup, 1)) for a in ag["tapa_frente"] if a.d == 5.2 and abs(a.x - m.cx) < 60}
+    assert {(-40.5, 29.0), (40.5, 29.0), (0.0, 34.3)} <= pos
+    # los demás cierres de dos mitades reparten sus remaches alrededor de cada muesca
+    res = calcular(dict(L905, ref_cierre="L904/914Z"))
+    ag = perforar(res)
+    for c in [k for g in _de_cierre(res) for k in g]:
+        cerca = [a for a in ag[c.panel] if a.origen == "cierre" and abs(a.x - c.cx) < 45]
+        assert len(cerca) >= 2
+
+
+def test_modelo_con_la_junta_en_la_linea_de_cierre(tmp_path):
+    _cargar(tmp_path, **{"L905-915Z": CIERRE})
+    res = calcular(dict(L905))
+    malla = malla_3d(res)
+    zc = res.valores["geo"]["z_cierre"]
+    nombre = next(f["nombre"] for f in C.filas_actuales() if f["ref"] == "L905/915Z")
+    zs = [p.z for f in malla.faces if f.label == nombre for p in f.vertices]
+    assert zs and (min(zs) + max(zs)) / 2 == pytest.approx(zc + 28 - 41, abs=0.6)
+
+
+def test_cierre_partido_puesto_a_mano():
+    res = calcular({"int_ancho": 700, "int_prof": 450, "int_alto_cuerpo": 350, "cierres_frente_n": -1,
+                    "cierres_laterales": "no", "herrajes_manuales": [["L905/915Z", "frente", 350, 300, 0, 0]]})
+    mano = [c for c in res.calados if c.tipo == "cierre a mano"]
+    assert {c.borde for c in mano} == {"y0", "y1"} and len(mano) == 2
+
+
+def test_catalogo_csv_guarda_el_corte_de_la_tapa():
+    fila = next(f for f in C.filas_actuales() if f["ref"] == "L905/915Z")
+    assert fila["datos"]["corte_tapa"] == 28
+    assert "corte_tapa" in [k for k, *_ in C.MEDIDAS["cierre"]]
+
+
+def test_avisa_si_la_manija_pisa_el_reborde_del_cierre_partido():
+    aviso = "se pisan con los del cierre"
+    assert any(aviso in a for a in calcular(dict(L905)).avisos)                    # lateral de 450: no hay lugar
+    assert not any(aviso in a for a in calcular(dict(L905, manija_centro_desde_arriba=170)).avisos)
+
+
+@pytest.mark.parametrize("estilo, partido", [("rack_inclinado", True), ("baul_plegable", True), ("tapa_lidmaker", False)])
+def test_partido_en_las_otras_formas(estilo, partido):
+    import json
+    from flightcase.paths import bundled_resource
+    from flightcase.taller import estilos
+    D = json.loads(bundled_resource("taller_parametros.json").read_text(encoding="utf-8"))
+    res = calcular(dict(estilos.aplicar(dict(D), estilos.buscar(estilo), D), ref_cierre="L905/915Z"))
+    cuerpo, tapa = _de_cierre(res)
+    assert cuerpo and bool(tapa) == partido and all(bool(c.borde) == partido for c in cuerpo)
+    assert any("es de dos mitades" in a for a in res.avisos) != partido
+    avisos = []
+    malla = malla_3d(res)
+    cuerpos(malla, avisos)
+    assert not any("calado" in a for a in avisos)
+    if partido:       # los dos perfiles del frente quedan en tramos
+        for cual in ("macho", "hembra"):
+            assert sum(1 for s in malla.solidos if s.nombre == f"Perfil de cierre {cual}") > 4

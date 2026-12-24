@@ -38,6 +38,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import calado_partido
 from .modelo import CatalogoTaller, fmt, s
 
 CARAS = ("frente", "trasera", "izq", "der", "arriba", "abajo")
@@ -506,7 +507,7 @@ def aplicar(P: Dict[str, Any], geo: Dict[str, Any], paneles: Sequence[Any], X: f
                 lados = ((j["fv"] - m_alto, "cuerpo"), (j["fv"] + h_alto, "tapa"))
             else:
                 lados = ((j["fv"] + m_alto, "cuerpo"), (j["fv"] - h_alto, "tapa2"))
-            ok = True
+            ok, partes = True, []
             for fv_m, grupo in lados:
                 p = cara.panel_en(fu, fv_m)
                 if p is None or p.grupo != grupo:
@@ -515,12 +516,16 @@ def aplicar(P: Dict[str, Any], geo: Dict[str, Any], paneles: Sequence[Any], X: f
                 px, py = cara.cara_a_panel(p, fu, fv_m)
                 m = Marca(p.id, tipo_m, px, py, 0, 0, j["plano"])
                 col.marcas.append(m)
+                partes.append((m, p.grupo))
                 if grupo == "cuerpo":
                     col.panel, col.px, col.py = p.id, px, py
-                    if categoria == "cierre" and datos.get("tipo") == "embutido" and datos.get("corte"):
-                        cw, ch = datos["corte"]
-                        cy = py - 2 - ch / 2 if j["plano"] == "c1" else py + 2 + ch / 2
-                        col.calados.append(Calado(p.id, "cierre" + SUFIJO, px, cy, cw, ch, datos.get("radio", 8)))
+            if categoria == "cierre" and datos.get("tipo") == "embutido" and datos.get("corte"):
+                corte_tapa = float(datos.get("corte_tapa") or 0)
+                col.calados, partido = calado_partido.calados(
+                    [m for m, _ in partes], {p.id: p for p in paneles}, datos["corte"], datos.get("radio", 8),
+                    corte_tapa, geo["cierre_m_sup"], geo["cierre_h_sup"], "cierre" + SUFIJO)
+                if col.calados and corte_tapa > 0 and not partido:
+                    col.avisos.append(calado_partido.aviso_entero(nombre))
             if not ok:
                 col.avisos.append(s(etiqueta, ": a esa altura de la junta no hay panel de los dos lados "
                                     "(cae sobre una esquina o una tapa de acceso)."))
@@ -578,6 +583,11 @@ def aplicar(P: Dict[str, Any], geo: Dict[str, Any], paneles: Sequence[Any], X: f
                 ea, eb = en_panel(*_rotar(1, 0, giro)), en_panel(*_rotar(0, 1, giro))
             if f.espejo:
                 ea = (-ea[0], -ea[1])
+            if forma == "junta" and any(c.borde for c in col.calados):   # el centro de la pieza, no la junta
+                hacia = 1.0 if col.marcas[0].texto == "c1" else -1.0      # de cuerpo a tapa, en el panel
+                if eb[1] * hacia < 0:
+                    ea, eb = (-ea[0], -ea[1]), (-eb[0], -eb[1])
+                c0 = (c0[0], c0[1] + hacia * (float(datos["corte_tapa"]) - float(datos["corte"][1]) / 2))
             col.modelo, col.modelo_centro, col.modelo_ejes = modelo, c0, (ea, eb)
         if forma == "logo":
             for l in lineas0:

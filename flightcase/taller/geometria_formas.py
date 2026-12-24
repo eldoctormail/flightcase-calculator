@@ -11,12 +11,14 @@ vista_parte = "plegado". Admite los mismos parámetros que las láminas del inst
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Dict, Optional, Tuple
 
 from .geometria import (Malla3D, Opciones3D, Rotulo, _bisagra, _cierre_mariposa, _Constructor, _ejes_rotulo,
                         _gancho_cierre, _interior_3d, _manija_embutida, _manija_superficie, _mul,
-                        _de_reglas, _esquinero_modelo, _lugar_cierre, _modelo_en_cara,
-                        _rect_redondeado, _remache, _rueda, _sum, _COLOR_INTERIOR)
+                        _abrir_cantos, _cazoleta_partida, _contorno_calado, _de_reglas, _esquinero_modelo, _lugar_cierre, _modelo_en_cara,
+                        _remache, _rueda, _sum, _COLOR_INTERIOR)
+from . import calado_partido
 from .malla import ComponentLayer, Point3D
 from .modelo import ResultadoTaller
 from .formas import F_AROS, F_CIERRES, F_CUERPO, F_ESQ, F_MANIJAS, F_RUEDAS
@@ -78,6 +80,11 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
             k.prisma(o, u, vv, n, col["contorno"], tp, c_, capa, p.nombre)
         else:
             k.caja(o, u, vv, n, p.ancho, col.get("alto_3d", p.alto), tp, c_, capa, p.nombre)
+        cals = calados.get(p.id, [])
+        if "alto_3d" in col:        # canto a bisel: en el dibujo el panel llega un poco más o menos arriba
+            cals = [replace(c, cy=c.cy + (col["alto_3d"] - p.alto) / 2, alto=c.alto + col["alto_3d"] - p.alto)
+                    if c.borde == "y1" else c for c in cals]
+        _abrir_cantos(k, o, u, vv, [c for c in cals if c.borde])
         k.marcar(d_c, d_s, p.id, (geo.get("colores_paneles") or {}).get(p.id, "") if c_ != "resalte" else "")
         sol = k.solidos[-1]
         fuera = _mul(n, -1)
@@ -89,13 +96,15 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
             for nn, h in ((k.girar(fuera), -0.5), (k.girar(n), tp + 0.5)):
                 centro = _sum(o, _mul(u, cx), _mul(vv, cy), _mul(n, h))
                 k.rotulos.append(Rotulo(op.etiquetas[col["id"]], k._p(centro, False), nn, tam, *_ejes_rotulo(nn)))
-        for c in calados.get(p.id, []):
+        for c in cals:
             x0, x1, y0, y1 = c.cx - c.ancho / 2, c.cx + c.ancho / 2, c.cy - c.alto / 2, c.cy + c.alto / 2
             k.contorno([_sum(o, _mul(fuera, 0.2), _mul(u, a), _mul(vv, b)) for a, b in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))],
                        "profile", f"{p.nombre}: {c.tipo}")
             k.calados.append((p.nombre, [k._p(_sum(o, _mul(u, a), _mul(vv, b)), False)
-                                         for a, b in _rect_redondeado(x0, y0, x1, y1, c.radio)]))
+                                         for a, b in _contorno_calado(c)]))
             sol.agujeros.append(k.calados[-1][1])
+            if c.borde and k.visible(F_CIERRES) and _de_reglas(geo, "cierre") is None:
+                _cazoleta_partida(k, geo, o, u, vv, n, c, col["grupo"] == "tapa", color(F_CIERRES, "cierre"))
             if c.tipo == "manija" and k.visible(F_MANIJAS):
                 if art_man is not None:
                     _modelo_en_cara(k, art_man, _sum(o, _mul(u, c.cx), _mul(vv, c.cy)), u, vv, fuera,
@@ -112,13 +121,18 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
     k.giro = None
 
     # ---- perfiles de cierre, suplementos y bisagras de piano ----
+    bocas = calado_partido.segmentos_junta(res.calados, geo["colocaciones"])
     for b in geo["bloques"]:
         if not k.visible(b["paso"]):
             continue
         d = poner(b["mueve"])
-        k.caja(_sum(b["o"], d), b["u"], b["v"], b["n"], b["a"], b["b"], b["c"],
-               k.color_perfil(b["paso"], b["color"]) if b["paso"] == F_AROS else color(b["paso"], b["color"]),
-               ComponentLayer.BASE_ALU, b["etiqueta"])
+        tramos = [(b["o"], b["a"], b["b"], b["c"])]
+        if bocas and b["color"].startswith("profile"):       # el perfil se corta donde va un cierre de dos mitades
+            tramos = calado_partido.tramos_perfil(b["o"], b["u"], b["v"], b["n"], b["a"], b["b"], b["c"], bocas)
+        for o_, a_, b_, c_ in tramos:
+            k.caja(_sum(o_, d), b["u"], b["v"], b["n"], a_, b_, c_,
+                   k.color_perfil(b["paso"], b["color"]) if b["paso"] == F_AROS else color(b["paso"], b["color"]),
+                   ComponentLayer.BASE_ALU, b["etiqueta"])
     k.giro = None
 
     # ---- ángulos de arista ----
@@ -159,6 +173,7 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
     # ---- cierres, ganchos y bisagras ----
     if k.visible(F_CIERRES):
         s_ = geo["cierre_saliente"]
+        partido = any(c.borde for c in res.calados)
         artes = {"cierre": _de_reglas(geo, "cierre"), "bisagra": _de_reglas(geo, "bisagra")}
         for h in geo["herrajes"]:
             d = poner(h["mueve"])
@@ -170,17 +185,18 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
                 if h["tipo"] != "gancho" and h["d"] > 0:
                     y0, y1 = h["ys"]
                     yj = y0 + 35 if h["tipo"] == "bisagra" else y0 + 35 * (y1 - y0) / 53
-                    dy, saliente = _lugar_cierre(geo, h["tipo"], s_)
-                    if dy > 0:
+                    en_dos = partido and h["tipo"] == "cierre"
+                    dy, saliente = _lugar_cierre(geo, h["tipo"], s_, True if en_dos else None)
+                    if dy > 0 or en_dos:      # medido desde la junta, no desde la marca
                         dy -= geo["cierre_m_sup"]
                     _modelo_en_cara(k, art, _sum(o, _mul(h["u"], h["x"]), _mul(h["v"], yj + dy),
                                                  _mul(h["n"], -saliente)),
                                     h["u"], h["v"], _mul(h["n"], -1), col)
                 continue
             if h["tipo"] == "cierre":
-                _cierre_mariposa(k, o, h["u"], h["v"], h["n"], h["x"], h["ys"], s_, col)
+                _cierre_mariposa(k, o, h["u"], h["v"], h["n"], h["x"], h["ys"], -8.0 if partido else s_, col)
             elif h["tipo"] == "gancho":
-                _gancho_cierre(k, o, h["u"], h["v"], h["n"], h["x"], h["ys"], s_, col)
+                _gancho_cierre(k, o, h["u"], h["v"], h["n"], h["x"], h["ys"], -8.0 if partido else s_, col)
             else:
                 _bisagra(k, o, h["u"], h["v"], h["n"], h["x"], h["ys"], h["d"], s_, col)
         k.giro = None

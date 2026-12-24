@@ -670,7 +670,17 @@ def armar_pasos(d, piezas):
                    + (" cierres" if len(acc_m) > 1 else " cierre") + " por costado en la junta, a "
                    + " y ".join(fmt(m["y"]) for m in acc_m)
                    + " mm del borde inferior del panel (ver planos); la palanca en la parte fija.")
-    if cie_emb:
+    mu = next(((pid, c) for pid, cs in d["calados"].items() for c in cs
+               if c["tipo"] == "cierre" and c.get("borde") and d["paneles"][pid]["grupo"] == "cuerpo"), None)
+    if mu:
+        mt = next((c for pid, cs in d["calados"].items() for c in cs if c["tipo"] == "cierre" and c.get("borde")
+                   and d["paneles"][pid]["grupo"].startswith("tapa")), mu[1])
+        txt.insert(1, f"Son cierres embutidos de dos mitades: la muesca ya está hecha en las paredes del cuerpo "
+                      f"({fmt(mu[1]['h'])} mm de alto) y de la tapa ({fmt(mt['h'])} mm). Cortá el perfil de cierre, el del "
+                      f"cuerpo y el de la tapa, {fmt(mu[1]['w'])} mm centrados en el eje de cada cierre. Con el case "
+                      "cerrado insertá el cierre desde afuera y remachá cada mitad por el reborde. Los remaches que caen "
+                      "pegados a la junta se perforan con el cierre puesto, usándolo de plantilla.")
+    elif cie_emb:
         txt.insert(1, "Son cierres embutidos: el calado ya está hecho en las paredes del cuerpo, "
                       "junto al perfil macho. Insertá la cubeta desde afuera y remachala "
                       "por el reborde.")

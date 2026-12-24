@@ -294,6 +294,8 @@ Los conectores están en el catálogo, en la categoría **Conectores y energía*
 
 El catálogo trae 59 artículos de Penn Elcom (cierres, manijas, esquineros, ruedas, platos, topes y ángulos) con su código. Para ver sólo los de una marca hay un selector en **Herrajes → Herrajes del catálogo**, en la pestaña *Herrajes a mano* y en **Catálogo…**. Penn Elcom no publica todas las medidas: las que son estimadas quedan *sin verificar* y la nota de cada artículo dice cuáles. Medí la pieza antes de cortar, sobre todo el calado.
 
+Los cierres mariposa de dos mitades (L905/915 y parecidos) llevan el calado partido en la junta: una muesca abierta en la pared del cuerpo y otra en la de la tapa, y el perfil de cierre cortado a ese ancho en cada cierre. Sale así en los DXF, las placas, los planos, el instructivo, el 3D y el STEP. Lo define la medida *Calado en la tapa* del artículo en **Catálogo…**: los mm del alto del calado que quedan del lado de la tapa. Vacía, el calado va entero en el cuerpo, como en los demás cierres embutidos.
+
 Los modelos 3D no vienen con la app, porque son de Penn Elcom y se bajan con una cuenta gratis:
 
 1. En **Catálogo…**, elegí el artículo y tocá **Modelos 3D ▾ → Abrir la página del fabricante**. Bajá el modelo en formato STEP.

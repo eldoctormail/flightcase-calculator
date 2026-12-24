@@ -940,6 +940,7 @@ class Malla:
     avisos: List[str] = field(default_factory=list)
     solidos: List[Tuple[int, np.ndarray]] = field(default_factory=list)   # (id del sólido, matriz en mm)
     escala: float = 1.0             # mm por unidad del archivo
+    cortes: List[int] = field(default_factory=list)     # cuántos vértices son de cada sólido, en orden
 
     @property
     def caja(self) -> Tuple[np.ndarray, np.ndarray]:
@@ -1656,7 +1657,7 @@ class ModeloStep:
         if len(T) == 0:
             raise ErrorStep("no se pudo pasar ninguna cara del modelo a triángulos")
         msol = [(sid, m) for sid, m in solidos]
-        return Malla(V, T, At, avisos, msol, self.escala)
+        return Malla(V, T, At, avisos, msol, self.escala, [len(v) for v in Vt])
 
     # ---------------------------------------------------------------- para copiar
     def entidades_de(self, raiz: int) -> List[int]:

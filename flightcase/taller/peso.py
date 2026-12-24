@@ -186,7 +186,8 @@ def _area_calado(c) -> float:
     if c.tipo.startswith("agujero"):
         return math.pi * (c.ancho / 2) * (c.alto / 2)
     r = min(max(c.radio or 0, 0), c.ancho / 2, c.alto / 2)
-    return c.ancho * c.alto - (4 - math.pi) * r * r
+    # una muesca abierta sólo tiene redondeadas las dos esquinas de adentro
+    return c.ancho * c.alto - (4 - math.pi) * r * r * (0.5 if getattr(c, "borde", "") else 1)
 
 
 def calcular(res, P: Dict[str, Any], cat) -> PesoCase:
