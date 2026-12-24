@@ -54,6 +54,12 @@ def datos(res: ResultadoTaller) -> Dict[str, Any]:
     remaches y tornillos en d["perforaciones"] (por panel, (capa, x, y, diámetro))."""
     d = gen.parsear_datos(lineas_datos(res))
     d["manuales"] = manuales_por_panel(res)
+    auto = res.valores.get("herrajes_auto")
+    if auto is not None:        # paneles donde algún herraje de las reglas se movió o se eliminó
+        tocados = auto.paneles_tocados()
+        if "base_ruedas" in d["paneles"] and not auto.intacto("rueda"):
+            tocados.append("base_ruedas")
+        d["tocados"] = tocados
     from . import perforaciones
     d["perforaciones"] = {pid: perforaciones.tuplas(ags) for pid, ags in perforaciones.calcular(res).items()}
     from . import calados_cnc

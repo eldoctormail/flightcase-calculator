@@ -614,7 +614,10 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                     _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y), _mul(fuera, ex * 2.2)), u, vv, fuera,
                                     k.color(P_RUEDAS, "herraje"))
             elif m.tipo == "manija_sup" and k.visible(P_MANIJAS):
-                _manija_superficie(k, o, u, vv, n, m.x, m.y, m.ancho, k.color(P_MANIJAS, _tono(geo, "manija")))
+                if m.alto > m.ancho:        # a lo alto: la barra corre por v
+                    _manija_superficie(k, o, vv, _mul(u, -1), n, m.y, -m.x, m.alto, k.color(P_MANIJAS, _tono(geo, "manija")))
+                else:
+                    _manija_superficie(k, o, u, vv, n, m.x, m.y, m.ancho, k.color(P_MANIJAS, _tono(geo, "manija")))
             elif m.tipo == "cierre_acceso" and k.visible(P_CIERRES):
                 dx = 1 if m.texto == "+" else -1
                 lado = m.panel in ("cuerpo_izq", "cuerpo_der")

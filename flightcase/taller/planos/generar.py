@@ -568,6 +568,10 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
         for c in agujeros:
             ax.add_patch(patches.Circle((c["cx"], c["cy"]), c["w"] / 2, fc="white", ec="black",
                                         lw=0.9))
+        # con herrajes movidos o eliminados el panel no es simétrico: se listan todos los centros
+        tocado = any(i in d.get("tocados", ()) for i in pz["ids"])
+        centros = lambda cs, a="cx", b="cy": "; ".join(f"({fmt(round(q[a], 1))}, {fmt(round(q[b], 1))})"
+                                                       for q in sorted(cs, key=lambda q: (q[a], q[b])))
         # si un tipo de calado se repite, se acota solo el de abajo a la izquierda
         acotar = {}
         for c in pz["calados"]:
@@ -615,6 +619,8 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
                   f"esquina; no son pasantes. Van desde el canto lateral y empiezan a "
                   f"{fmt(min(c['cy'] - c['h'] / 2 for c in pz['calados'] if c['tipo'] == 'rebaje'))} mm "
                   "del canto de cada extremo." if t == "rebaje" else
+                  f"{n} calados de {t} iguales; se acota uno. Centros desde el borde izquierdo y desde abajo: "
+                  + centros([c for c in pz["calados"] if c["tipo"] == t]) + "." if tocado else
                   f"{n} calados de {t} iguales y simétricos; se acota uno.")
                  for t, n in repetidos.items() if n > 1]
         cierres = sorted([m for m in pz["marcas"] if m["tipo"] == "cierre"], key=lambda m: m["x"])
@@ -669,7 +675,8 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
             m = min(pies_m, key=lambda m: (m["x"], m["y"]))
             cota_h(ax, 0, m["x"], m["y"] + m["w"] / 2 + paso * 0.5, m["y"], col=MARCA)
             cota_v(ax, 0, m["y"], m["x"] + m["w"] / 2 + paso * 0.5, m["x"], col=MARCA)
-            notas.append(f"Pies (rojo): Ø{fmt(m['w'])} mm, centro acotado; simétricos en las 4 esquinas.")
+            notas.append(f"Pies (rojo): Ø{fmt(m['w'])} mm, centro acotado; "
+                         + (f"centros: {centros(pies_m, 'x', 'y')}." if tocado else "simétricos en las 4 esquinas."))
         ruedas = [m for m in pz["marcas"] if m["tipo"] == "rueda"]
         if ruedas:
             m = min(ruedas, key=lambda m: (m["x"], m["y"]))
@@ -678,7 +685,8 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
                 cota_h(ax, 0, x0, y0 + m["h"] + paso * 0.5, y0 + m["h"], col=MARCA)
                 cota_v(ax, 0, y0, x0 + m["w"] + paso * 0.5, x0 + m["w"], col=MARCA)
             notas.append(f"Placas de rueda (rojo, por la cara exterior): {fmt(m['w'])} x "
-                         f"{fmt(m['h'])} mm, simétricas en las 4 esquinas.")
+                         f"{fmt(m['h'])} mm, "
+                         + (f"centros: {centros(ruedas, 'x', 'y')}." if tocado else "simétricas en las 4 esquinas."))
             fijas = [q for q in ruedas if q["texto"] == "fija"]
             if fijas:
                 for q in ruedas:
@@ -708,8 +716,9 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
                 cota_h(ax, xs[0], xs[1], ys[-1] + paso * 0.4, ys[-1])
             if len(ys) > 1:
                 cota_v(ax, ys[0], ys[1], xs[-1] + paso * 0.4, xs[-1])
-            notas.append(f"{len(agujeros)} agujeros Ø{fmt(a0['w'])} pasantes, mismo patrón "
-                         f"en las 4 ruedas (simétrico).")
+            notas.append(f"{len(agujeros)} agujeros Ø{fmt(a0['w'])} pasantes, "
+                         + (f"mismo patrón en cada rueda. Centros: {centros(agujeros)}." if tocado else
+                            "mismo patrón en las 4 ruedas (simétrico)."))
 
         man = d.get("manuales", {}).get(pz["ids"][0], [])
         for hm in man:

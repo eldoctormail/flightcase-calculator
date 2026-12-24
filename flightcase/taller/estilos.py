@@ -42,6 +42,7 @@ CLAVES_ESTILO = (
     "cierres_laterales", "cierres_frente_n", "cierres_lateral_n",
     "ruedas", "rueda_frenos", "rueda_fijas", "base_ruedas", "base_suelta", "cazoletas", "encastres",
     "pies", "ref_pie", "bisagras", "ref_bisagra", "topes", "ref_tope", "refuerzos", "sistema",
+    "herrajes_auto",     # lo movido o eliminado era del armado anterior
 )
 
 # Lo que un estilo propio no guarda: medidas, interior, herrajes a mano y la vista.

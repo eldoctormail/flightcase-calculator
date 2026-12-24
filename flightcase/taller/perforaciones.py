@@ -447,6 +447,8 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
             return d
         return dict(pf.get(clave) or {})
 
+    auto = v.get("herrajes_auto")
+    giradas = {a.id for a in auto.items if a.girado} if auto is not None else set()     # manijas dadas vuelta a mano
     por_panel_cal: Dict[str, List[Any]] = {}
     for c in res.calados:
         por_panel_cal.setdefault(c.panel, []).append(c)
@@ -589,6 +591,8 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
         ext = datos.get("exterior")
         col = man_de.get(id(c))
         giro = col.giro_panel if col is not None else 0
+        if col is None and tipo == "manija" and c.auto in giradas:
+            giro = 90
         if ext:
             ew, eh = (float(ext[1]), float(ext[0])) if (c.ancho > c.alto) != (float(ext[0]) > float(ext[1])) \
                 else (float(ext[0]), float(ext[1]))
