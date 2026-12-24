@@ -366,6 +366,9 @@ class _Armado:
             self.A.append("La espuma de pared no se calcula en esta forma de case: las medidas son sin espuma.")
         if P.get("herrajes_manuales"):
             self.A.append("Los herrajes a mano todavía no se ubican en esta forma de case: quedan fuera del diseño.")
+        if P.get("herrajes_auto"):
+            self.A.append("En esta forma de case todavía no se mueven ni se eliminan los herrajes automáticos: esos "
+                          "cambios no se aplican.")
         if P.get("paneles_material"):
             self.A.append("El material por panel no se aplica en esta forma de case: todo va de la placa general.")
         if P.get("bandejas") or P.get("encastres") or float(P.get("acceso_lateral", 0) or 0) > 0:

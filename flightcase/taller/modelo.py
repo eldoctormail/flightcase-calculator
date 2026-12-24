@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..paths import bundled_resource
 from . import materiales as _mat
+from . import herrajes_auto as _hauto
 from . import piezas as _piezas
 
 DESPUNTE_BARRA = 20.0  # lo que se descarta de cada barra para emparejar las puntas (cortar_barras)
@@ -137,6 +138,7 @@ class Calado:
     radio: float
     # muesca abierta en un canto del panel ("y0" o "y1", ver calado_partido.py); vacío = calado cerrado
     borde: str = ""
+    auto: str = ""      # id del herraje de las reglas al que pertenece (herrajes_auto.py)
 
 
 @dataclass
@@ -148,6 +150,7 @@ class Marca:
     ancho: float
     alto: float
     texto: str
+    auto: str = ""      # id del herraje de las reglas al que pertenece (herrajes_auto.py)
 
 
 @dataclass
@@ -322,6 +325,8 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     # puertas: las tapas de un rack abren girando sobre bisagras en un costado (no está en flightcase.scad)
     puertas = bool(g("puertas", False)); puerta_lado = "der" if g("puerta_lado", "izq") == "der" else "izq"
     cd = cat.dato; ce = cat.existe
+    # herrajes de las reglas que el usuario movió o eliminó: no está en flightcase.scad
+    _auto = _hauto.Automaticos(_hauto.cambios(P))
 
     # ---- valores efectivos según catálogo ----
     E_placa_esp = cd(ref_placa, "esp", placa_esp)
@@ -630,6 +635,20 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
             out.append([fx, _man_cy + o] if _acost else [_man_cx0 + o, _man_cy])
         return out
 
+    _manijas_pos = []       # [panel, x, y, ancho, alto, id] de las que quedan
+    if manijas:
+        _man_ext = cd(ref_manija, "exterior", None) or [_man_wl, _man_hl]
+        if (_man_ext[0] > _man_ext[1]) != (_man_wl > _man_hl):
+            _man_ext = [_man_ext[1], _man_ext[0]]
+        for p in _man_paneles:
+            for i, q in enumerate(_man_pos(p)):
+                _id = f"manija:{p[7:]}:{i}"
+                dx, dy = _auto.corrimiento(_id)
+                w, h = max(_man_wl, _man_ext[0]), max(_man_hl, _man_ext[1])
+                gira = _auto.girado(_id)
+                if _auto.poner(_id, ref_manija, p, q[0] + dx, q[1] + dy, *((h, w) if gira else (w, h))):
+                    _manijas_pos.append([p, q[0] + dx, q[1] + dy, *((_man_hl, _man_wl) if gira else (_man_wl, _man_hl)), _id])
+
     # ---- ruedas, base, platos y pies ----
     _rueda_m = E_esq_pata + rueda_margen
     _piso_ox = (ext_ancho - w_piso) / 2
@@ -670,8 +689,18 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     else:
         pos_ruedas = [[_off_rx if sx == 0 else ext_ancho - _off_rx, _off_ry if sy == 0 else ext_prof - _off_ry]
                       for sx in (0, 1) for sy in (0, 1)]
-    ruedas_centros = pos_ruedas if (ruedas == 4 and not _acost) else []
-    encastres_centros = pos_ruedas if (encastres and not _acost) else []
+    _dr = [_auto.corrimiento(f"rueda:{i}") for i in range(4)]
+    _vivas = [i for i in range(4) if ruedas == 4 and not _auto.quitado(f"rueda:{i}")]     # las que no se eliminaron
+    _n_ruedas = len(_vivas)
+    ruedas_centros = [[pos_ruedas[i][0] + _dr[i][0], pos_ruedas[i][1] + _dr[i][1]] for i in _vivas] if not _acost else []
+    encastres_centros, _encastres_ids = [], []
+    if encastres and not _acost:
+        for i, c in enumerate(pos_ruedas):
+            _id = f"plato:{i}"
+            dx, dy = _auto.corrimiento(_id)
+            if _auto.poner(_id, ref_plato, "techo", c[0] + dx - _piso_ox, c[1] + dy - _piso_oy, *_enc_ext):
+                encastres_centros.append([c[0] + dx, c[1] + dy])
+                _encastres_ids.append(_id)
 
     _pb_offx = olc if _hz else ofc
     _pb_ylo = (cierre_m_alto - cierre_m_sup) if _2t else max(E_esq_pata, _ala_arista) - z0_cuerpo
@@ -692,13 +721,34 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     elif _acost:
         ruedas_base = _base_pos(max(E_rueda_placa[0], _caz_ext[0]), max(E_rueda_placa[1], _caz_ext[1]))
     else:
-        ruedas_base = [[c[0] - _piso_ox, c[1] - _piso_oy] for c in ruedas_centros]
+        ruedas_base = [[c[0] - _piso_ox, c[1] - _piso_oy] for c in pos_ruedas]
+    for i, c in enumerate(ruedas_base):
+        _id = f"rueda:{i}"
+        _auto.poner(_id, _ref_tipo(_tipo_rueda(i)), _panel_base, c[0] + _dr[i][0], c[1] + _dr[i][1],
+                    max(E_rueda_placa[0], _caz_ext[0]), max(E_rueda_placa[1], _caz_ext[1]),
+                    detalle={"freno": "con freno", "fija": "fija"}.get(_tipo_rueda(i), ""), copiable=not (_base or _caz),
+                    base=(_bo[0], _bo[1], _bo[0] + _bx, _bo[1] + _by) if _base else None)
+    if ruedas == 4:
+        ruedas_base = [[ruedas_base[i][0] + _dr[i][0], ruedas_base[i][1] + _dr[i][1]] for i in _vivas]
+        if _base:
+            ruedas_en_base = [[ruedas_en_base[i][0] + _dr[i][0], ruedas_en_base[i][1] + _dr[i][1]] for i in _vivas]
 
     _pie_d = cd(ref_pie, "diametro", pie_diametro)
     _pie_h = cd(ref_pie, "alto", pie_alto)
     _pie_o = max(E_esq_pata, _ala_arista) + rueda_margen + _pie_d / 2
     pies_centros = ([[_pie_o if sx == 0 else ext_ancho - _pie_o, _pie_o if sy == 0 else ext_prof - _pie_o]
                      for sx in (0, 1) for sy in (0, 1)] if (pies == 4 and not _acost) else [])
+    _pies_base, _pies_ids = [], []      # en el panel de abajo, los que quedan
+    if pies == 4:
+        for i, c in enumerate(_base_pos(_pie_d, _pie_d) if _acost else [[q[0] - _piso_ox, q[1] - _piso_oy] for q in pies_centros]):
+            _id = f"pie:{i}"
+            dx, dy = _auto.corrimiento(_id)
+            if _auto.poner(_id, ref_pie, _panel_base, c[0] + dx, c[1] + dy, _pie_d, _pie_d):
+                _pies_base.append([c[0] + dx, c[1] + dy])
+                _pies_ids.append(_id)
+        if not _acost:
+            pies_centros = [[c[0] + _piso_ox, c[1] + _piso_oy] for c in _pies_base]
+    _n_pies = len(_pies_ids)
 
     # ---- cierres y bisagras ----
     def n_cierres(L):
@@ -731,53 +781,58 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         return [x - ol for x in _pos_c(ext_prof, cierres_lateral_n)]
 
     marcas: List[Marca] = []
-    for plano, caras, y_cuerpo, pre_tapa, y_tapa in (
-        ("c1", _caras_c1, _y_cierre_cuerpo, "tapa_", _y_cierre_tapa),
-        ("c2", _caras_c2, _y_cierre2_cuerpo, "tapa2_", _y_cierre2_tapa),
-    ):
+    _medida_cie = [max(float(a_), float(b_)) for a_, b_ in zip(_cie_corte if _cie_emb else [0, 0], (50, 70))]
+
+    def _en_junta(tipo, ref, plano, c, k, xc, x, medida):
+        """Marcas de un cierre o bisagra: `xc` es su lugar en la pared del cuerpo y `x` en la de la tapa."""
+        id_ = f"{tipo}:{plano}:{c}:{k}"
+        dx, _ = _auto.corrimiento(id_, "x")
+        c1 = plano == "c1"
+        lp = lat_pieza(c, xc + dx) if c in ("izq", "der") else [f"cuerpo_{c}", xc + dx]
+        if _auto.poner(id_, ref, lp[0], lp[1], _y_cierre_cuerpo + cierre_m_alto if c1 else _y_cierre2_cuerpo - cierre_m_alto,
+                       medida[0], medida[1], "x"):
+            marcas.append(Marca(lp[0], tipo, lp[1], _y_cierre_cuerpo if c1 else _y_cierre2_cuerpo, 0, 0, plano, id_))
+            marcas.append(Marca(f"{'tapa_' if c1 else 'tapa2_'}{c}", tipo, x + dx, _y_cierre_tapa if c1 else _y_cierre2_tapa,
+                                0, 0, plano, id_))
+
+    for plano, caras in (("c1", _caras_c1), ("c2", _caras_c2)):
         for c in caras:
-            xs = _xs_cara(c)
-            xcs = _xs_cara(c, ofc, olc)
-            for k in range(len(xs)):
-                x, xc = xs[k], xcs[k]
-                lp = lat_pieza(c, xc) if c in ("izq", "der") else [f"cuerpo_{c}", xc]
-                marcas.append(Marca(lp[0], "cierre", lp[1], y_cuerpo, 0, 0, plano))
-                marcas.append(Marca(f"{pre_tapa}{c}", "cierre", x, y_tapa, 0, 0, plano))
-    if _door and _con_bisagras and not _piano:
-        for x in _pos_n(ext_prof, bisagras, cierre_margen):
-            lp = lat_pieza(puerta_lado, x - olc)
-            marcas.append(Marca(lp[0], "bisagra", lp[1], _y_cierre_cuerpo, 0, 0, "c1"))
-            marcas.append(Marca(f"tapa_{puerta_lado}", "bisagra", x - off_lateral, _y_cierre_tapa, 0, 0, "c1"))
-            if _2t:
-                marcas.append(Marca(lp[0], "bisagra", lp[1], _y_cierre2_cuerpo, 0, 0, "c2"))
-                marcas.append(Marca(f"tapa2_{puerta_lado}", "bisagra", x - off_lateral, _y_cierre2_tapa, 0, 0, "c2"))
-    elif _con_bisagras and not _piano:
-        for x in _pos_n(ext_ancho, bisagras, cierre_margen):
-            marcas.append(Marca("cuerpo_trasera", "bisagra", x - ofc, _y_cierre_cuerpo, 0, 0, "c1"))
-            marcas.append(Marca("tapa_trasera", "bisagra", x - off_frente, _y_cierre_tapa, 0, 0, "c1"))
-    for i in range(len(ruedas_base)):
-        txt = "fija" if _tipo_rueda(i) == "fija" else ("freno" if i < rueda_frenos else "placa rueda")
-        if _base:
-            marcas.append(Marca("base_ruedas", "rueda", ruedas_en_base[i][0], ruedas_en_base[i][1], E_rueda_placa[0], E_rueda_placa[1], txt))
+            for k, (x, xc) in enumerate(zip(_xs_cara(c), _xs_cara(c, ofc, olc))):
+                _en_junta("cierre", ref_cierre, plano, c, k, xc, x, _medida_cie)
+    if _con_bisagras and not _piano:
+        if _door:
+            for k, x in enumerate(_pos_n(ext_prof, bisagras, cierre_margen)):
+                for plano in ("c1", "c2") if _2t else ("c1",):
+                    _en_junta("bisagra", ref_bisagra, plano, puerta_lado, k, x - olc, x - off_lateral, (60, 60))
         else:
-            marcas.append(Marca(_panel_base, "rueda", ruedas_base[i][0], ruedas_base[i][1], E_rueda_placa[0], E_rueda_placa[1], txt))
+            for k, x in enumerate(_pos_n(ext_ancho, bisagras, cierre_margen)):
+                _en_junta("bisagra", ref_bisagra, "c1", "trasera", k, x - ofc, x - off_frente, (60, 60))
+    for i, n_r in enumerate(_vivas):
+        txt = "fija" if _tipo_rueda(n_r) == "fija" else ("freno" if n_r < rueda_frenos else "placa rueda")
+        if _base:
+            marcas.append(Marca("base_ruedas", "rueda", ruedas_en_base[i][0], ruedas_en_base[i][1], E_rueda_placa[0], E_rueda_placa[1], txt, f"rueda:{n_r}"))
+        else:
+            marcas.append(Marca(_panel_base, "rueda", ruedas_base[i][0], ruedas_base[i][1], E_rueda_placa[0], E_rueda_placa[1], txt, f"rueda:{n_r}"))
     if pies == 4:
-        lista = _base_pos(_pie_d, _pie_d) if _acost else [[q[0] - _piso_ox, q[1] - _piso_oy] for q in pies_centros]
-        for c in lista:
-            marcas.append(Marca(_panel_base, "pie", c[0], c[1], _pie_d, _pie_d, "pie"))
+        for c, _id in zip(_pies_base, _pies_ids):
+            marcas.append(Marca(_panel_base, "pie", c[0], c[1], _pie_d, _pie_d, "pie", _id))
     if _acc:
         for cara in ("izq", "der"):
-            for y in _pos_n(h_pared_cuerpo, acceso_cierres_n, cierre_margen):
+            for k, y in enumerate(_pos_n(h_pared_cuerpo, acceso_cierres_n, cierre_margen)):
+                _id = f"cierre_acceso:{cara}:{k}"
+                y += _auto.corrimiento(_id, "y")[1]
+                if not _auto.poner(_id, ref_cierre, f"cuerpo_{cara}", -_j_acc / 2 if cara == "izq" else _w_low + _j_acc / 2, y,
+                                   70, 50, "y", copiable=False):
+                    continue
                 marcas.append(Marca(f"cuerpo_{cara}", "cierre_acceso",
                                     cierre_m_alto - cierre_m_sup if cara == "izq" else _w_low - (cierre_m_alto - cierre_m_sup),
-                                    y, 0, 0, "-" if cara == "izq" else "+"))
+                                    y, 0, 0, "-" if cara == "izq" else "+", _id))
                 marcas.append(Marca(f"acceso_{cara}", "cierre_acceso",
                                     _a_acc - (cierre_h_alto - cierre_h_sup) if cara == "izq" else cierre_h_alto - cierre_h_sup,
-                                    y, 0, 0, "+" if cara == "izq" else "-"))
+                                    y, 0, 0, "+" if cara == "izq" else "-", _id))
     if manijas and not _man_emb:
-        for p in _man_paneles:
-            for q in _man_pos(p):
-                marcas.append(Marca(p, "manija_sup", q[0], q[1], _man_wl, _man_hl, "asa de superficie"))
+        for p, x, y, w, h, _id in _manijas_pos:
+            marcas.append(Marca(p, "manija_sup", x, y, w, h, "asa de superficie", _id))
 
     # ---- rebajes en la base de ruedas ----
     _rb_x1 = refuerzo_ala - _pb_offx - _bo[0] + rebaje_holgura
@@ -796,30 +851,32 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     calados: List[Calado] = []
     _cie_partido = False
     if manijas and _man_emb:
-        for p in _man_paneles:
-            for q in _man_pos(p):
-                calados.append(Calado(p, "manija", q[0], q[1], _man_wl, _man_hl, E_manija_corte_radio))
+        for p, x, y, w, h, _id in _manijas_pos:
+            calados.append(Calado(p, "manija", x, y, w, h, E_manija_corte_radio, auto=_id))
     if _cie_emb:
         _cal_cie, _cie_partido = _cp.calados(marcas, por_id, _cie_corte, _cie_radio, _cie_tapa, cierre_m_sup, cierre_h_sup)
         calados += _cal_cie
     if E_rueda_agujero_d > 0 and (not _base or _bp) and not _caz:
-        for c in ruedas_base:
+        for n_r, c in zip(_vivas, ruedas_base):
             for ax in (-1, 1):
                 for ay in (-1, 1):
                     calados.append(Calado(_panel_base, "agujero", c[0] + ax * E_rueda_agujeros[0] / 2,
-                                          c[1] + ay * E_rueda_agujeros[1] / 2, E_rueda_agujero_d, E_rueda_agujero_d, E_rueda_agujero_d / 2))
+                                          c[1] + ay * E_rueda_agujeros[1] / 2, E_rueda_agujero_d, E_rueda_agujero_d, E_rueda_agujero_d / 2,
+                                          auto=f"rueda:{n_r}"))
     if E_rueda_agujero_d > 0 and _base:
-        for c in ruedas_en_base:
+        for n_r, c in zip(_vivas, ruedas_en_base):
             for ax in (-1, 1):
                 for ay in (-1, 1):
                     calados.append(Calado("base_ruedas", "agujero", c[0] + ax * E_rueda_agujeros[0] / 2,
-                                          c[1] + ay * E_rueda_agujeros[1] / 2, E_rueda_agujero_d, E_rueda_agujero_d, E_rueda_agujero_d / 2))
+                                          c[1] + ay * E_rueda_agujeros[1] / 2, E_rueda_agujero_d, E_rueda_agujero_d, E_rueda_agujero_d / 2,
+                                          auto=f"rueda:{n_r}"))
     if _caz:
-        for c in ruedas_base:
-            calados.append(Calado(_panel_base, "cazoleta", c[0], c[1], E_caz_corte[0], E_caz_corte[1], E_caz_radio))
+        for n_r, c in zip(_vivas, ruedas_base):
+            calados.append(Calado(_panel_base, "cazoleta", c[0], c[1], E_caz_corte[0], E_caz_corte[1], E_caz_radio, auto=f"rueda:{n_r}"))
     calados += _rebajes
-    for c in encastres_centros:
-        calados.append(Calado("techo", "encastre", c[0] - _piso_ox, c[1] - _piso_oy, E_encastre_corte[0], E_encastre_corte[1], E_encastre_radio))
+    for c, _id in zip(encastres_centros, _encastres_ids):
+        calados.append(Calado("techo", "encastre", c[0] - _piso_ox, c[1] - _piso_oy, E_encastre_corte[0], E_encastre_corte[1],
+                              E_encastre_radio, auto=_id))
 
     # ---- perfiles ----
     _L_x = ext_ancho - 2 * E_esq_descuento
@@ -874,7 +931,11 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     # ---- herrajes ----
     _n_cierres = len([m for m in marcas if (m.tipo == "cierre" and por_id[m.panel].grupo == "cuerpo")
                       or (m.tipo == "cierre_acceso" and m.panel in ("cuerpo_izq", "cuerpo_der"))])
-    _n_bisagras = ((1 if _piano else bisagras) * (2 if (_door and _2t) else 1)) if _con_bisagras else 0
+    _n_bisagras = ((2 if (_door and _2t) else 1) if _piano else len(_auto.quedan("bisagra"))) if _con_bisagras else 0
+    # sin platos en un case acostado o frontal: la lista los sigue contando (y lo avisa)
+    _n_platos = (len(encastres_centros) if not _acost else 4) if encastres else 0
+    _por_tipo = [_tipo_rueda(i) for i in _vivas]
+    _n_freno, _n_fija_q = _por_tipo.count("freno"), _por_tipo.count("fija")
     _largo_piano = (ext_prof if _door else ext_ancho) - 2 * (E_esq_pata + 10)
     _bis_rem = 2 * (math.floor(_largo_piano / 50) + 1) * _n_bisagras if _piano else cd(ref_bisagra, "remaches", 6) * _n_bisagras
     _tope_rem = cd(ref_tope, "remaches", 8) * topes
@@ -887,8 +948,8 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     _rem_aristas = sum(2 * remaches_tramo(p.largo) * p.cantidad for p in perfiles if p.corte == "recto")
     _rem_cierre = sum(remaches_tramo(p.largo) * p.cantidad for p in perfiles if p.corte != "recto")
     _rem_total = (_rem_aristas + _rem_cierre + _piezas.remaches_esquineros(_pz_esq) + _n_cierres * _cie_remaches
-                  + (len(_man_paneles) * _man_n * _man_remaches if manijas else 0) + (4 * E_encastre_remaches if encastres else 0)
-                  + _bis_rem + _tope_rem + _ref_rem + (4 * E_caz_remaches if _caz else 0))
+                  + len(_manijas_pos) * _man_remaches + _n_platos * E_encastre_remaches
+                  + _bis_rem + _tope_rem + _ref_rem + (_n_ruedas * E_caz_remaches if _caz else 0))
 
     # marco de la base suelta: 4 tramos de ángulo, uno por lado, que dejan libres las esquinas
     # (ahí van las cantoneras del case); se atornillan a la base, sin remaches
@@ -929,29 +990,29 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     H.extend(_piezas.filas_esquineros(_pz_esq))
     if _n_cierres > 0:
         H.append([nom(ref_cierre, "Cierre mariposa"), _n_cierres, _cie_detalle, ref_cierre])
-    if manijas:
-        H.append([nom(ref_manija, "Manija embutida"), len(_man_paneles) * _man_n,
+    if _manijas_pos:
+        H.append([nom(ref_manija, "Manija embutida"), len(_manijas_pos),
                   s("calado ", E_manija_corte_ancho, "x", E_manija_corte_alto) if _man_emb else "de superficie", ref_manija])
-    if ruedas == 4 and rueda_frenos > 0:
-        H.append([nom(ref_rueda_freno, s("Rueda giratoria Ø", E_rueda_diametro, " con freno")), rueda_frenos,
+    if _n_freno > 0:
+        H.append([nom(ref_rueda_freno, s("Rueda giratoria Ø", E_rueda_diametro, " con freno")), _n_freno,
                   s("agujeros ", E_rueda_agujeros[0], "x", E_rueda_agujeros[1]), ref_rueda_freno])
-    if ruedas == 4 and 4 - rueda_frenos - _n_fijas > 0:
-        H.append([nom(ref_rueda, s("Rueda giratoria Ø", E_rueda_diametro, " sin freno")), 4 - rueda_frenos - _n_fijas,
+    if _n_ruedas - _n_freno - _n_fija_q > 0:
+        H.append([nom(ref_rueda, s("Rueda giratoria Ø", E_rueda_diametro, " sin freno")), _n_ruedas - _n_freno - _n_fija_q,
                   s("agujeros ", E_rueda_agujeros[0], "x", E_rueda_agujeros[1]), ref_rueda])
-    if _n_fijas > 0:
-        H.append([nom(ref_rueda_fija, s("Rueda fija Ø", _rueda_dims["fija"][0], " (sin giro)")), _n_fijas,
+    if _n_fija_q > 0:
+        H.append([nom(ref_rueda_fija, s("Rueda fija Ø", _rueda_dims["fija"][0], " (sin giro)")), _n_fija_q,
                   s("agujeros ", E_rueda_agujeros[0], "x", E_rueda_agujeros[1], ", del lado opuesto a las de freno"),
                   ref_rueda_fija])
-    if _caz:
-        H.append([nom(ref_cazoleta, "Cazoleta de acero para rueda"), 4,
+    if _caz and _n_ruedas:
+        H.append([nom(ref_cazoleta, "Cazoleta de acero para rueda"), _n_ruedas,
                   s("calado ", E_caz_corte[0], "x", E_caz_corte[1], ", prof. ", E_caz_prof, ", remachada por el reborde"),
                   ref_cazoleta])
-    if ruedas == 4 and _suelta:
-        H.append([s("Bulón M", math.floor(E_rueda_agujero_d - 0.5), " cabeza fresada + arandela + tuerca autofrenante"), 16,
+    if _n_ruedas and _suelta:
+        H.append([s("Bulón M", math.floor(E_rueda_agujero_d - 0.5), " cabeza fresada + arandela + tuerca autofrenante"), 4 * _n_ruedas,
                   s("para agujero Ø", E_rueda_agujero_d, " avellanado por arriba de la base, largo ≥ ", _bt + 15, " mm"), ""])
-    elif ruedas == 4:
+    elif _n_ruedas:
         largo_bulon = 20 if _caz else (_bt + (E_placa_esp + _bgap if base_pasantes else 0) if _base else E_placa_esp) + 15
-        H.append([s("Bulón M", math.floor(E_rueda_agujero_d - 0.5), " + arandela + tuerca autofrenante"), 16,
+        H.append([s("Bulón M", math.floor(E_rueda_agujero_d - 0.5), " + arandela + tuerca autofrenante"), 4 * _n_ruedas,
                   s("para agujero Ø", E_rueda_agujero_d, ", largo ≥ ", largo_bulon, " mm")
                   + (" (en la cazoleta)" if _caz else ""), ""])
     if _suelta:
@@ -964,13 +1025,13 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
                   "2 por costado, atornilladas a costado y bandeja", ref_escuadra])
         H.append(["Tornillo para madera (escuadras de bandeja)", len(bandejas) * bandeja_soportes * 4,
                   s("4 por escuadra, que no atraviesen la placa de ", E_placa_esp, " mm"), ""])
-    if encastres:
-        H.append([nom(ref_plato, "Plato de apilado (encastre de rueda)"), 4,
+    if _n_platos:
+        H.append([nom(ref_plato, "Plato de apilado (encastre de rueda)"), _n_platos,
                   s("calado ", E_encastre_corte[0], "x", E_encastre_corte[1], ", prof. ", E_encastre_profundidad), ref_plato])
-    if pies == 4:
-        H.append([nom(ref_pie, "Pie de goma"), 4, s("Ø", _pie_d, " x ", _pie_h, " mm"), ref_pie])
+    if _n_pies:
+        H.append([nom(ref_pie, "Pie de goma"), _n_pies, s("Ø", _pie_d, " x ", _pie_h, " mm"), ref_pie])
     if _n_bisagras > 0:
-        _bis_det = s("en el lateral ", puerta_lado, ", ", (_n_bisagras // (2 if _2t else 1)), " por puerta") if _door else "en la trasera"
+        _bis_det = s("en el lateral ", puerta_lado, ", ", (_n_bisagras // (2 if _2t else 1)), " por puerta") if _door and _auto.intacto("bisagra") else s("en el lateral ", puerta_lado) if _door else "en la trasera"
         H.append([nom(ref_bisagra, "Bisagra"), _n_bisagras,
                   s("cortar a ", _largo_piano, " mm", ", una por puerta" if _door and _2t else "") if _piano else _bis_det,
                   ref_bisagra])
@@ -1007,6 +1068,9 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     _int_my = ext_alto_cuerpo - 2 * (cierre_m_alto - cierre_m_sup) if _fr else E_int_prof
     _int_mz = E_int_ancho if _hz else (E_int_prof if _fr else ext_alto - 2 * pared)
 
+    # los avisos de una regla valen para sus posiciones; lo movido a mano lo controla herrajes_auto.avisos
+    _man_ok, _platos_ok, _ruedas_ok = _auto.intacto("manija"), _auto.intacto("plato"), _auto.intacto("rueda")
+
     A: List[str] = []
     if refuerzos == 2 and ext_alto_tapa - cierre_h_alto - E_esq_pata < refuerzo_alto:
         A.append(s("El refuerzo de esquina (", refuerzo_alto, " mm) no entra en la tapa: entre el perfil de cierre y el esquinero quedan ",
@@ -1038,7 +1102,8 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         A.append("La tapa de acceso es casi tan alta como el lateral: revisá acceso_lateral.")
     if _acc:
         for c in ("izq", "der"):
-            for x in _xs_cara(c):
+            for x in [x_ for k_, x_ in enumerate(_xs_cara(c))
+                      if all(a_.id != f"cierre:{pl_}:{c}:{k_}" or not a_.tocado for a_ in _auto.items for pl_ in ("c1", "c2"))]:
                 if _lat_cierres and ((c == "izq" and _a_acc - 30 <= x <= _a_acc + _j_acc + 30)
                                      or (c == "der" and _w_low - 30 <= x <= _w_low + _j_acc + 30)):
                     A.append(s("Un cierre del lateral ", c, " cae sobre la junta de la tapa de acceso: cambiá cierres_lateral_n o cierre_margen."))
@@ -1119,7 +1184,7 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     if base_suelta and _acost:
         A.append(s("La base suelta sólo se calcula para cases parados (orientación vertical): en orientación ",
                    orientacion, " se usa la base atornillada de base_ruedas", "." if len(base_ruedas) >= 2 else " (está vacía)."))
-    if ruedas == 4 and pies == 4:
+    if _n_ruedas and _n_pies:
         A.append("Elegiste ruedas y pies a la vez: van los dos en el piso, verificá que no se crucen.")
     if _cie_partido:
         A += _cp.aviso_manija(calados, por_id)
@@ -1136,33 +1201,40 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     if encastres and E_encastre_profundidad > int_alto_tapa - 5:
         A.append(s("El plato de apilado (", E_encastre_profundidad, " mm) no entra en la tapa: el interior de la tapa tiene ",
                    int_alto_tapa, " mm. Subí int_alto_tapa o usá un plato más bajo."))
-    if encastres and _enc_borde < _ala_arista + 2:
+    if encastres and _platos_ok and _enc_borde < _ala_arista + 2:
         A.append(s("El reborde del plato de apilado pisa el ", "perfil" if _hib else "ángulo",
                    " del techo (queda a ", _enc_borde, " mm del borde). Aumentá rueda_margen."))
-    if encastres and (ext_ancho - 2 * _off_rx < _enc_ext[0] + 10 or ext_prof - 2 * _off_ry < _enc_ext[1] + 10):
+    if encastres and _platos_ok and (ext_ancho - 2 * _off_rx < _enc_ext[0] + 10 or ext_prof - 2 * _off_ry < _enc_ext[1] + 10):
         A.append("Los platos de apilado quedan pegados o superpuestos: el case es chico para esos platos (usá platos más chicos).")
+    if encastres_centros and ruedas_centros:
+        _sin_plato = [i for i, c in zip(_vivas, ruedas_centros)
+                      if not any(abs(c[0] - q[0]) < 1 and abs(c[1] - q[1]) < 1 for q in encastres_centros)]
+        if _sin_plato and not (_ruedas_ok and _platos_ok):
+            A.append(s("La posición de ", len(_sin_plato), " rueda" if len(_sin_plato) == 1 else " ruedas",
+                       " no coincide con la de los platos de apilado: dos cases iguales no van a encastrar. Corré la rueda y "
+                       "su plato lo mismo, o dejalos en la posición calculada."))
     if encastres and ruedas == 4 and E_encastre_corte[1] < E_rueda_diametro * 0.45:
         A.append("El plato es angosto para esa rueda: verificá que la rueda de otro case entre girada.")
-    if ruedas == 4 and not _acost and (2 * _off_rx + E_rueda_placa[0] > ext_ancho or 2 * _off_ry + E_rueda_placa[1] > ext_prof):
+    if ruedas == 4 and _ruedas_ok and not _acost and (2 * _off_rx + E_rueda_placa[0] > ext_ancho or 2 * _off_ry + E_rueda_placa[1] > ext_prof):
         A.append("Las placas de rueda se superponen: el case es muy chico para 4 ruedas de esa placa.")
-    if ruedas == 4 and not _hib and _rueda_m < E_angulo_ala + 2:
+    if ruedas == 4 and _ruedas_ok and not _hib and _rueda_m < E_angulo_ala + 2:
         A.append("La placa de rueda pisa el ángulo del piso: aumentá rueda_margen.")
-    if manijas and _man_emb and _man_top > _man_lim:
+    if manijas and _man_ok and _man_emb and _man_top > _man_lim:
         A.append(s("La manija invade el perfil de cierre: borde superior del calado a ", _man_top,
                    " mm, el límite es ", _man_lim, " mm. Aumentá manija_centro_desde_arriba o el alto del cuerpo."))
-    if manijas and _man_emb and _man_cy - _man_hl / 2 < _man_inf:
+    if manijas and _man_ok and _man_emb and _man_cy - _man_hl / 2 < _man_inf:
         A.append("La manija queda muy cerca del borde inferior del panel (ángulo o perfil de cierre).")
     if manijas and _man_emb and _man_wl > _man_w_panel - 2 * (_ala_arista + 10):
         A.append("El calado de la manija es más ancho que el espacio libre del panel.")
     if _acost and encastres:
         A.append(s("En orientación ", orientacion, " no se ubican platos de apilado: quedan fuera del diseño."))
-    if _acost and ruedas == 4 and (len(ruedas_base) < 4
+    if _acost and ruedas == 4 and _ruedas_ok and (len(ruedas_base) < 4
                                    or ruedas_base[0][0] + E_rueda_placa[0] / 2 > ruedas_base[2][0] - E_rueda_placa[0] / 2
                                    or ruedas_base[0][1] + E_rueda_placa[1] / 2 > ruedas_base[1][1] - E_rueda_placa[1] / 2):
         A.append("Las placas de rueda no entran en el piso del cuerpo: usá ruedas con placa más chica o un cuerpo más grande.")
-    if _man_aviso:
+    if _man_aviso and _man_ok:
         A.append(_man_aviso)
-    if manijas and _man_n == 2 and _man_sep < _man_largo + 20:
+    if manijas and _man_ok and _man_n == 2 and _man_sep < _man_largo + 20:
         A.append("Las dos manijas quedan muy juntas: aumentá manija_sep.")
     if _hib and extremos_cubren:
         A.append("Con perfil híbrido los extremos no pueden tapar las paredes: se ignora extremos_cubren.")
@@ -1210,11 +1282,11 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         "tipo": [fmt(tapas), orientacion, fmt(ext_alto_tapa2), fmt(ext_alto_cuerpo), fmt(ext_alto_tapa)],
         "mundo": [fmt(mundo_largo), fmt(mundo_prof), fmt(mundo_alto)],
         "barra": [fmt(barra_largo), fmt(sierra_kerf)],
-        "montaje": [fmt(v) for v in (remache_paso, E_remache_d, E_esq_descuento, 1 if manijas else 0, rueda_frenos,
+        "montaje": [fmt(v) for v in (remache_paso, E_remache_d, E_esq_descuento, 1 if _manijas_pos else 0, _n_freno if ruedas == 4 else rueda_frenos,
                                      1 if _lat_cierres else 0, _n_cierres, 1 if _cie_emb else 0, _n_bisagras,
-                                     1 if pies == 4 else 0, 1 if _man_emb else 0)],
-        "encastres": [fmt(1 if encastres else 0), fmt(E_encastre_profundidad)],
-        "ruedas": [fmt(ruedas), fmt((E_rueda_alto - (E_caz_prof if _caz else 0) if ruedas == 4 else (_pie_h if pies == 4 else 0))
+                                     1 if _n_pies else 0, 1 if _man_emb else 0)],
+        "encastres": [fmt(1 if _n_platos else 0), fmt(E_encastre_profundidad)],
+        "ruedas": [fmt(ruedas if _n_ruedas else 0), fmt((E_rueda_alto - (E_caz_prof if _caz else 0) if _n_ruedas else (_pie_h if _n_pies else 0))
                                     + (_bt + _bgap + (_marco_esp if _suelta else 0) if _base else 0)),
                    fmt(E_rueda_agujero_d), fmt(E_rueda_agujeros[0]), fmt(E_rueda_agujeros[1])],
         "placa": [fmt(E_placa_largo), fmt(E_placa_ancho), fmt(placa_kerf), fmt(placa_margen), ref_placa],
@@ -1224,12 +1296,12 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         "descuento": [fmt(0 if _hib else descuento_entre)],
     }
     if _door:
-        info["puertas"] = [puerta_lado, fmt(_n_bisagras // (2 if _2t else 1)), fmt(1 if _piano else 0)]
+        info["puertas"] = [puerta_lado, fmt(max(1, _n_bisagras // (2 if _2t else 1)) if _n_bisagras else 0), fmt(1 if _piano else 0)]
     if _rebajes:
         info["rebaje"] = [fmt(refuerzo_esp), fmt(rebaje_holgura)]
-    if _n_fijas:
-        info["ruedas_fijas"] = [fmt(_n_fijas)]
-    if _caz:
+    if _n_fija_q:
+        info["ruedas_fijas"] = [fmt(_n_fija_q)]
+    if _caz and _n_ruedas:
         info["cazoletas"] = [fmt(E_caz_prof), fmt(E_caz_ala), fmt(E_caz_remaches), fmt(E_caz_corte[0]), fmt(E_caz_corte[1])]
     if _suelta:
         info["base_suelta"] = [fmt(base_holgura), fmt(_marco_ala), fmt(_marco_esp)]
@@ -1309,6 +1381,7 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         hibrido=_hib, fe=_fe, fec=_fec, ce=_ce, dos_tapas=_2t, acceso=_acc)) if _mat_pan else {}
     if _base and _panel_base in _desplaz:
         _bo = [_bo[0] - _desplaz[_panel_base][0], _bo[1] - _desplaz[_panel_base][1]]
+    _auto.desplazar(_desplaz)
     _bc = (z_cierre2 + z_cierre) / 2
     geo = dict(
         colocaciones=colocaciones, espesor=_t, horizontal=_hz, frontal=_fr, dos_tapas=_2t,
@@ -1318,9 +1391,9 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
                   separacion=_bgap + (_marco_esp if _suelta else 0), suelta=_suelta, marco=_marco,
                   marco_ala=_marco_ala, marco_esp=_marco_esp)
         if _base else None,
-        ruedas_tipos=[_tipo_rueda(i) for i in range(4)], rueda_dims=_rueda_dims,
+        ruedas_tipos=_por_tipo, rueda_dims=_rueda_dims,
         cazoleta=dict(prof=E_caz_prof, ala=E_caz_ala) if _caz else None,
-        ruedas=[list(c) for c in ruedas_centros], rueda_alto=E_rueda_alto if ruedas == 4 else 0,
+        ruedas=[list(c) for c in ruedas_centros], rueda_alto=E_rueda_alto if _n_ruedas else 0,
         esquineros_case=_pz_esq, aristas_case=_pz_ar,
         colores_paneles={k_: c_.hex for k_, c_ in _piezas.cambios(P).items()
                          if _piezas.tipo_de(k_) == "panel" and c_.hex},
@@ -1354,9 +1427,11 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     A += _m3.problemas(geo["modelos"])
 
     # ---- herrajes puestos a mano (herrajes_manuales.py): no están en flightcase.scad ----
+    from . import herrajes_manuales as _hm
+    if any(a_.movido for a_ in _auto.items):
+        A += _hauto.avisos(_auto, _hm.caras_desde(geo, paneles, ext_ancho, ext_prof, ext_alto))
     manuales = None
     if P.get("herrajes_manuales"):
-        from . import herrajes_manuales as _hm
         manuales = _hm.aplicar(P, geo, paneles, ext_ancho, ext_prof, ext_alto, calados, cat)
         calados += manuales.calados
         marcas += manuales.marcas
@@ -1372,7 +1447,7 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     _apo = _ap.calcular(P, ext_ancho, ext_prof, ext_alto, vertical=not (_hz or _fr), panel_base=_panel_base,
                         panel_techo="techo" if any(p.id == "techo" for p in paneles) else None,
                         ox=_piso_ox, oy=_piso_oy, margen=max(E_esq_pata, _ala_arista) + rueda_margen,
-                        placa_esp=_t, hay_ruedas=ruedas == 4, hay_pies=pies == 4, hay_base=_base)
+                        placa_esp=_t, hay_ruedas=_n_ruedas > 0, hay_pies=_n_pies > 0, hay_base=_base)
     calados += _apo.calados
     marcas += _apo.marcas
     herrajes += [Herraje(*h) for h in _apo.herrajes]
@@ -1429,6 +1504,7 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
                  "placa_material": E_placa_material, "placa_kerf": placa_kerf, "placa_margen": placa_margen,
                  "barra_largo": barra_largo, "sierra_kerf": sierra_kerf, "cantidad_cases": cantidad_cases,
                  "remache_ref": E_remache_ref, "materiales_paneles": _mat_pan, "geo": geo, "interiores": interior, "manuales": manuales,
+                 "herrajes_auto": _auto,
                  "perforacion": perforacion,
                  "forro": _forro,
                  "forro_opciones": _fo.opciones(_2t, lambda c: _nombre_forro(c, _2t, _nombre_pieza_forro))},

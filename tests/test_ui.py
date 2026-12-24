@@ -181,7 +181,7 @@ def test_deshacer_y_rehacer(qapp, tmp_path):
     t.recalcular()
     t.editores["rack_u"].widget.setValue(4)
     t.recalcular()
-    t.herrajes.cambiado.emit([["08-41076", "frente", 100, 100, 0, False, 0, 0, "", "placa"]])
+    t.herrajes.cambiado.emit([["08-41076", "frente", 100, 100, 0, False, 0, 0, "", "placa"]], [])
     assert w.accion_deshacer.text() == "&Deshacer: Herrajes a mano"
     t.deshacer()
     assert t.params["herrajes_manuales"] == [] and t.params["rack_u"] == 4

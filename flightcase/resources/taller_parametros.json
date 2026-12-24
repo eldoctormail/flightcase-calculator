@@ -244,5 +244,6 @@
  "paso": 99,
  "etiquetas": [],
  "color_resalte": "Orange",
- "herrajes_manuales": []
+ "herrajes_manuales": [],
+ "herrajes_auto": []
 }

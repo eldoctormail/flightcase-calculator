@@ -49,14 +49,16 @@ def mitad(m: Any, panel: Any, corte: Sequence[float], radio: float, hondo: float
     y = canto(panel, borde, m.x - w / 2, m.x + w / 2)
     if y is None:
         return None
-    return Calado(panel.id, tipo, m.x, y - hondo / 2 if borde == "y1" else y + hondo / 2, w, hondo, radio, borde)
+    return Calado(panel.id, tipo, m.x, y - hondo / 2 if borde == "y1" else y + hondo / 2, w, hondo, radio, borde,
+                  auto=getattr(m, "auto", ""))
 
 
 def entero(m: Any, corte: Sequence[float], radio: float, tipo: str = "cierre"):
     """El calado de siempre: todo en el cuerpo, 2 mm debajo del perfil."""
     from .modelo import Calado
     lejos = 2 + corte[1] / 2
-    return Calado(m.panel, tipo, m.x, m.y - lejos if m.texto == "c1" else m.y + lejos, corte[0], corte[1], radio)
+    return Calado(m.panel, tipo, m.x, m.y - lejos if m.texto == "c1" else m.y + lejos, corte[0], corte[1], radio,
+                  auto=getattr(m, "auto", ""))
 
 
 def calados(marcas: Sequence[Any], paneles: Dict[str, Any], corte: Sequence[float], radio: float,

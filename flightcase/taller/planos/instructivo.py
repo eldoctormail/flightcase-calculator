@@ -76,6 +76,8 @@ def armar_pasos(d, piezas):
         extra[3] != "0"
     ruedas = info.get("ruedas", ["0"])[0] == "4"
     encastres = info.get("encastres", ["0"])[0] == "1"
+    n_ruedas = max((sum(1 for m in ms if m["tipo"] == "rueda") for ms in d["marcas"].values()), default=0)
+    n_platos = sum(1 for c in d["calados"].get("techo", []) if c["tipo"] == "encastre") or 4
     mecha = rem_d + 0.1
 
     num = {}
@@ -220,7 +222,13 @@ def armar_pasos(d, piezas):
         f"empezando por el centro de cada lado hacia las esquinas.",
     ]
     man_ids = [c_id for c_id, cs in d["calados"].items() if any(c["tipo"] == "manija" for c in cs)]
-    if hay_manijas and man_ids:
+    n_por = {i: len([c for c in d["calados"][i] if c["tipo"] == "manija"]) for i in man_ids}
+    man_par = len(man_ids) == 2 and len(set(n_por.values())) == 1       # las mismas en los dos lados
+    donde_man = duo(man_ids[0]) if man_par else ", ".join(
+        f"{pn(i)}" + (f", {n_por[i]}" if n_por[i] > 1 else "") for i in man_ids)
+    if hay_manijas and man_ids and not man_par:
+        cuerpo_txt.insert(1, f"Calados de manija: {donde_man}. Respetá la posición de cada panel según los planos.")
+    elif hay_manijas and man_ids:
         n_man = max(len([c for c in d["calados"][man_ids[0]] if c["tipo"] == "manija"]), 1)
         cuerpo_txt.insert(1, f"{may(duo(man_ids[0]))} llevan " + ("el calado de la manija" if n_man == 1 else
                              f"{'dos' if n_man == 2 else n_man} calados de manija cada uno")
@@ -254,7 +262,8 @@ def armar_pasos(d, piezas):
                 cuerpo_txt[k] = (f"Escuadrá: los laterales tienen que quedar a 90° del piso y el ancho por fuera "
                                  f"tiene que dar {fmt(ext[0])} mm abajo y arriba, en los dos extremos. Sujetá con "
                                  "prensas o cinta mientras remachás.")
-        acc_n = len([m for m in d["marcas"].get("cuerpo_izq", []) if m["tipo"] == "cierre_acceso"])
+        acc_n, acc_d_n = (len([m for m in d["marcas"].get(q, []) if m["tipo"] == "cierre_acceso"])
+                          for q in ("cuerpo_izq", "cuerpo_der"))
         cub_txt = [
             f"Piezas: el techo ({n2}, {fmt(pp('cuerpo_trasera')['w'])} × {fmt(pp('cuerpo_trasera')['h'])}) y los dos "
             f"laterales de la cubierta ({n4}, {fmt(pp('acceso_izq')['w'])} × {fmt(pp('acceso_izq')['h'])}). Perfil "
@@ -277,7 +286,7 @@ def armar_pasos(d, piezas):
             "arriba sin trabarse."
             + (" La bandeja queda en la parte fija y no se toca al sacarla." if d.get("bandejas") else ""),
             "Para sacarla con el case armado: quitá las dos tapas (sus aros abrazan también la cubierta), "
-            + (f"soltá los {2 * acc_n} cierres de las juntas laterales ({acc_n} por costado) " if acc_n else "soltá los cierres de las juntas laterales ")
+            + (f"soltá los {acc_n + acc_d_n} cierres de las juntas laterales " + (f"({acc_n} por costado) " if acc_n == acc_d_n else "") if acc_n + acc_d_n else "soltá los cierres de las juntas laterales ")
             + "y levantala. Esos cierres se colocan en el paso de los cierres, con la palanca en la parte fija.",
         ]
         alto_v = ext[1]
@@ -338,7 +347,8 @@ def armar_pasos(d, piezas):
         semi = fmt(float(ci[4])) if len(ci) > 4 and ci[4] else "4"
         junta = fmt(float(ci[4]) + float(ci[5])) if len(ci) > 5 and ci[4] and ci[5] else "8"
         ang_c = pf(lambda p: p["perfil"] == arista and p["desc"] == "Aristas a lo profundo cuerpo")
-        acc_n = len([m for m in d["marcas"].get("cuerpo_izq", []) if m["tipo"] == "cierre_acceso"])
+        acc_n, acc_d_n = (len([m for m in d["marcas"].get(q, []) if m["tipo"] == "cierre_acceso"])
+                          for q in ("cuerpo_izq", "cuerpo_der"))
         p1, p2, p3, p4 = P("cuerpo_frente"), P("cuerpo_trasera"), P("cuerpo_izq"), P("acceso_izq")
         p5, p6, p7, p8 = P("techo"), P("tapa_frente"), P("tapa_trasera"), P("tapa_izq")
         rem = f"Remachá por fuera cada {fmt(paso_rem)} mm (mecha {fmt(mecha)} mm), empezando por el centro de cada tramo hacia las puntas."
@@ -494,8 +504,8 @@ def armar_pasos(d, piezas):
         if f:
             out.append(dict(f, texto=list(f["texto"]) + [
                 "Sacá y volvé a poner la cubierta una vez: quitá las dos tapas (sus aros abrazan también la "
-                "cubierta), soltá " + (f"los {2 * acc_n} cierres de las juntas laterales ({acc_n} por costado)"
-                                       if acc_n else "los cierres de las juntas laterales")
+                "cubierta), soltá " + (f"los {acc_n + acc_d_n} cierres de las juntas laterales" + (f" ({acc_n} por costado)" if acc_n == acc_d_n else "")
+                                       if acc_n + acc_d_n else "los cierres de las juntas laterales")
                 + " y levantala. Tiene que salir y volver a entrar sin forzar."]))
         return out
 
@@ -665,7 +675,13 @@ def armar_pasos(d, piezas):
                    + (", un cierre en cada junta (adelante y atrás)." if dos else "."))
     acc_m = [m for m in d["marcas"].get("cuerpo_izq", []) if m["tipo"] == "cierre_acceso"]
     cub = d["paneles"].get("acceso_izq", {}).get("nombre", "").endswith("cubierta")
-    if acc_m:
+    acc_d = [m for m in d["marcas"].get("cuerpo_der", []) if m["tipo"] == "cierre_acceso"]
+    if [round(m["y"]) for m in acc_m] != [round(m["y"]) for m in acc_d]:      # movidos o eliminados de un solo lado
+        txt.append(("Cubierta: " if cub else "Tapas de acceso: ") + "; ".join(
+            f"{pn(pid)}, " + (f"{len(ms)} cierre{'s' if len(ms) > 1 else ''} a " + " y ".join(fmt(m["y"]) for m in ms)
+                              + " mm del borde inferior" if ms else "sin cierres")
+            for pid, ms in (("cuerpo_izq", acc_m), ("cuerpo_der", acc_d))) + "; la palanca en la parte fija.")
+    elif acc_m:
         txt.append(("Cubierta: " if cub else "Tapas de acceso: ") + str(len(acc_m))
                    + (" cierres" if len(acc_m) > 1 else " cierre") + " por costado en la junta, a "
                    + " y ".join(fmt(m["y"]) for m in acc_m)
@@ -723,7 +739,7 @@ def armar_pasos(d, piezas):
             vista=8,
             texto=[
                 f"Insertá una {con_ref(man)} en cada calado de manija"
-                f": {duo(man_ids[0]) if man_ids else 'ver planos'}.",
+                f": {donde_man if man_ids else 'ver planos'}.",
                 "Verificá que la cubeta entre sin forzar y que la manija gire hasta tope sin rozar.",
                 "Remachá por fuera en todos los orificios del reborde.",
             ] if man_emb else [
@@ -752,7 +768,7 @@ def armar_pasos(d, piezas):
             bs = info["base_suelta"]
             txt += [
                 f"Base suelta ({num.get('base_ruedas', '?')}, {fmt(bp['w'])} × {fmt(bp['h'])} {mat_b}): avellaná "
-                "por arriba los 16 agujeros de las ruedas, así las cabezas de los bulones quedan al ras.",
+                f"por arriba los {4 * n_ruedas} agujeros de las ruedas, así las cabezas de los bulones quedan al ras.",
                 "Montá cada rueda por abajo con bulón de cabeza fresada desde arriba, arandela y tuerca "
                 "autofrenante del lado de la rueda.",
                 "Cortá el marco: " + "; ".join(f"{p['cant']} × {fmt(p['largo'])} mm de {p['perfil']}"
@@ -776,9 +792,9 @@ def armar_pasos(d, piezas):
                                 if any(c["tipo"] == "rebaje" for c in d["calados"].get("base_ruedas", [])) else "."),
                 ("Presentá cada rueda sobre sus 4 agujeros y pasá los bulones atravesando base y piso: "
                  "cabeza con arandela grande por dentro del case, arandela y tuerca autofrenante del "
-                 "lado de la rueda (16 en total). Eso fija también la base." if pas else
+                 f"lado de la rueda ({4 * n_ruedas} en total). Eso fija también la base." if pas else
                  "Atornillá la base al piso y después montá cada rueda sobre sus 4 agujeros de la base "
-                 "con bulón, arandela y tuerca autofrenante (16 en total)."),
+                 f"con bulón, arandela y tuerca autofrenante ({4 * n_ruedas} en total)."),
                 f"Las {frenos} ruedas con freno van del mismo lado (normalmente el frente)."
                 if 0 < frenos < 4 else "",
                 txt_fijas,
@@ -789,7 +805,7 @@ def armar_pasos(d, piezas):
                 f"Cazoletas: con el case dado vuelta, meté una cazoleta en cada calado del piso ({base_txt}), "
                 f"con el reborde de {cz[1]} mm apoyado por fuera, y remachala ({cz[2]} remaches cada una).",
                 "Atornillá cada rueda dentro de su cazoleta, sobre los 4 agujeros que trae, con bulón, "
-                "arandela y tuerca autofrenante (16 en total).",
+                f"arandela y tuerca autofrenante ({4 * n_ruedas} en total).",
                 f"Las {frenos} ruedas con freno van del mismo lado (normalmente el frente)." if 0 < frenos < 4 else "",
                 txt_fijas,
             ]
@@ -798,13 +814,13 @@ def armar_pasos(d, piezas):
                 "Ruedas: con el case dado vuelta, presentá cada rueda sobre sus 4 agujeros del piso "
                 f"({base_txt}).",
                 "Pasá los bulones desde adentro con arandela grande, y ajustá por fuera con "
-                "arandela y tuerca autofrenante (16 en total).",
+                f"arandela y tuerca autofrenante ({4 * n_ruedas} en total).",
                 f"Las {frenos} ruedas con freno van del mismo lado (normalmente el frente)."
                 if 0 < frenos < 4 else "",
                 txt_fijas,
             ]
         if encastres:
-            txt += [f"Platos de apilado: insertá los 4 platos en los calados del techo "
+            txt += [f"Platos de apilado: insertá los {n_platos} platos en los calados del techo "
                     f"({num['techo']}) y remachalos por el reborde."]
         partes = [n for n, v in (("ruedas", ruedas), ("pies", hay_pies), ("platos de apilado", encastres)) if v]
         pasos.append(dict(titulo="Colocar " + " y ".join(partes),

@@ -611,7 +611,7 @@ class TallerWidget(QWidget):
         self._respaldados: set = set()        # cases con copia fechada desde que se abrieron
         self._etiquetas = {p["nombre"]: p.get("etiqueta") or p["nombre"]
                            for sec in secciones_parametros() for p in sec["parametros"]}
-        self._etiquetas.update(int_alto_cuerpo="Alto interior", herrajes_manuales="Herrajes a mano")
+        self._etiquetas.update(int_alto_cuerpo="Alto interior", herrajes_manuales="Herrajes a mano", herrajes_auto="Herrajes automáticos cambiados")
         self._init_ui()
         self._cargar_en_editores()
         self.recalcular()
@@ -1567,8 +1567,9 @@ class TallerWidget(QWidget):
                 ok = False
         return ok
 
-    def _herrajes_cambiados(self, filas: List[Any]) -> None:
+    def _herrajes_cambiados(self, filas: List[Any], autos: List[Any]) -> None:
         self.params["herrajes_manuales"] = filas
+        self.params["herrajes_auto"] = autos
         self.recalcular()
 
     def set_params(self, params: Dict[str, Any], ruta: Optional[str] = None) -> None:
@@ -1777,7 +1778,8 @@ class TallerWidget(QWidget):
         abrir_interior = hay_interior and not self._habia_interior     # recién cargado: mostrarlo
         self._habia_interior = hay_interior
         self._mostrar_datos(res)
-        self.herrajes.set_resultado(res, self.params.get("herrajes_manuales", []), self.params.get("_carpeta", ""))
+        self.herrajes.set_resultado(res, self.params.get("herrajes_manuales", []), self.params.get("_carpeta", ""),
+                                    self.params.get("herrajes_auto", []))
         self.vista_placas.set_resultado(res)
         self._actualizar_3d()
         if abrir_interior:
