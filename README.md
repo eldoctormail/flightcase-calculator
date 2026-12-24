@@ -290,16 +290,25 @@ Los conectores están en el catálogo, en la categoría **Conectores y energía*
 - Las medidas de los que no son D son aproximadas (quedan *sin verificar* en el catálogo): medí el tuyo y corregilas en **Catálogo…**, o agregá otros conectores con su forma, calado, brida, tornillos y fondo.
 - En la vista 3D se ven la brida, el frente del conector y el cuerpo que entra en el case (el *fondo*). Dos conectores pueden ir pegados; la app avisa si las bridas se pisan o si un conector cae sobre el aluminio.
 
+### Herrajes de Penn Elcom
+
+El catálogo trae 59 artículos de Penn Elcom (cierres, manijas, esquineros, ruedas, platos, topes y ángulos) con su código. Para ver sólo los de una marca hay un selector en **Herrajes → Herrajes del catálogo**, en la pestaña *Herrajes a mano* y en **Catálogo…**. Penn Elcom no publica todas las medidas: las que son estimadas quedan *sin verificar* y la nota de cada artículo dice cuáles. Medí la pieza antes de cortar, sobre todo el calado.
+
+Los modelos 3D no vienen con la app, porque son de Penn Elcom y se bajan con una cuenta gratis:
+
+1. En **Catálogo…**, elegí el artículo y tocá **Modelos 3D ▾ → Abrir la página del fabricante**. Bajá el modelo en formato STEP.
+2. Cuando tengas varios, tocá **Modelos 3D ▾ → Cargar varios juntos, por código…** y elegí todos los archivos (`.step` o los `.zip` como se bajan). Cada uno va al artículo que tiene su código en el nombre del archivo, y también al mismo herraje en otra terminación (zincado o negro).
+
 ### Modelos 3D de los herrajes (STEP)
 
 ![Conector BNC, jack y una pieza propia con su modelo STEP en el frente del case](captura-modelo-step.png)
 
-Muchos fabricantes dan el modelo 3D de cada herraje en STEP (`.step` / `.stp`). En **Catálogo…**, elegí el artículo (un cierre, una manija, un conector, un accesorio propio…) y tocá **Modelo 3D…**: la app copia el archivo a tu carpeta de datos (`modelos_3d/`) y lo deja en la columna *Modelo 3D*. Desde ahí, cada vez que pongas ese herraje con **Herrajes a mano**:
+Muchos fabricantes dan el modelo 3D de cada herraje en STEP (`.step` / `.stp`). En **Catálogo…**, elegí el artículo (un cierre, una manija, un conector, un accesorio propio…) y tocá **Modelos 3D ▾ → Cargar uno para el artículo elegido…**: la app copia el archivo a tu carpeta de datos (`modelos_3d/`) y lo deja en la columna *Modelo 3D*. Desde ahí, cada vez que el case use ese herraje, lo ponga la app (esquineros, cierres, manijas, bisagras, ruedas, platos, cazoletas y pies) o vos con **Herrajes a mano**:
 
 - la **vista 3D** y los renders muestran la pieza real, con sus aristas, en vez de la caja simplificada;
 - el **STEP del case** lleva el modelo del fabricante tal cual, con sus caras curvas (no en triángulos), ubicado y con su unidad (también si viene en pulgadas);
 - un accesorio propio mide lo que mide su modelo (para las marcas, los avisos y los planos).
 
-*Frente del modelo* dice qué eje del modelo mira hacia afuera del case (vacío = `+Z`; si la pieza aparece de costado o al revés, probá con otro) y *Entra en la placa* cuántos milímetros quedan metidos en la madera (cierres embutidos, conectores). El STEP se lee sin librerías de CAD (planos, cilindros, conos, esferas, toros, superficies de revolución y de extrusión, B-splines y ensambles); los tests comparan los volúmenes con OpenCASCADE. Un herraje espejado va al STEP del case como superficies, porque un ensamble STEP no puede espejar una pieza.
+Al cargarlo, la app mira la forma de la pieza y propone cómo va puesta. *Frente del modelo* dice qué eje del modelo mira hacia afuera del case (vacío = `+Z`; si la pieza aparece de costado o al revés, probá con otro) y *Entra en la placa* cuántos milímetros quedan metidos en la madera (cierres embutidos, conectores); *Giro del modelo* lo gira de a 90° sobre la cara. En los esquineros la app busca la punta sola. El modelo de un cierre es la pieza entera, así que queda con el cuerpo cuando se abre la tapa. El STEP se lee sin librerías de CAD (planos, cilindros, conos, esferas, toros, superficies de revolución y de extrusión, B-splines y ensambles); los tests comparan los volúmenes con OpenCASCADE. Un herraje espejado va al STEP del case como superficies, porque un ensamble STEP no puede espejar una pieza.
 
 Los tests comparan el resultado con OpenSCAD: los datos de 18 proyectos y variantes (`tests/golden/taller`) y las listas y DXF de 3 proyectos (`tests/golden/taller_paquete`). Para regenerarlos: `python tools/generar_golden.py ruta/a/flightcase-generador`.

@@ -136,8 +136,11 @@ def _ayuda_articulo(fila: Dict[str, Any]) -> str:
         (f"\n{datos}" if datos else "") + extra + nota
 
 
-def _llenar_combo_catalogo(w: QComboBox, categorias: Optional[tuple], vacio: bool) -> None:
-    """Carga los artículos del catálogo (de esas categorías) en un combo editable con búsqueda."""
+def _llenar_combo_catalogo(w: QComboBox, categorias: Optional[tuple], vacio: bool, marca: str = "",
+                           elegido: str = "") -> None:
+    """Carga los artículos del catálogo (de esas categorías) en un combo editable con búsqueda. Con
+    `marca`, sólo los de esa marca y el `elegido`; si la marca no tiene ninguno, van todos."""
+    from ...taller import catalogo as C
     w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     w.setMinimumContentsLength(18)
     w.view().setMinimumWidth(420)
@@ -145,11 +148,13 @@ def _llenar_combo_catalogo(w: QComboBox, categorias: Optional[tuple], vacio: boo
         w.addItem("", "")
     filas = catalogo().filas
     orden = list(categorias) if categorias else sorted({f["categoria"] for f in filas})
+    if marca and any(C.es_de_marca(f, marca) and f["categoria"] in orden for f in filas):
+        filas = [f for f in filas if C.es_de_marca(f, marca) or f["ref"] == elegido]
     for cat in orden:
         for f in filas:
             if f["categoria"] == cat:
-                w.addItem(f"{f['ref']}{SEPARADOR_REF}{f['nombre']}" + ("" if f.get("verificado", True) else " *"),
-                          f["ref"])
+                w.addItem(f"{f['ref']}{SEPARADOR_REF}{f['nombre']}" + ("" if f.get("verificado", True) else " *")
+                          + (" · 3D" if f["datos"].get("modelo") else ""), f["ref"])
                 w.setItemData(w.count() - 1, _ayuda_articulo(f), Qt.ToolTipRole)
     comp = QCompleter(w.model(), w)
     comp.setFilterMode(Qt.MatchContains)
@@ -616,6 +621,8 @@ class TallerWidget(QWidget):
     # ------------------------------------------------------------------ UI
     # Grupos de la barra lateral: clave, texto, y qué secciones de parámetros entran
     # (por el comienzo del título). Las que no entran en ninguno van a «Accesorios».
+    AYUDA_MARCA = ("Muestra en las listas de abajo sólo los herrajes de esa marca. No cambia los que ya elegiste. Si la "
+                   "marca no tiene artículos de un tipo, esa lista los muestra todos.")
     GRUPOS_LATERAL = (
         ("medidas", "Medidas", ("Fórmulas",)),
         ("armado", "Armado", ("Tipo de case", "Placa", "Sistema de armado", "Corte y compra")),
@@ -791,7 +798,7 @@ class TallerWidget(QWidget):
             grupo = self._grupo_de(n_sec, titulo)
             self.secciones_de_grupo[grupo].append(titulo)
             if n_sec:                 # la de medidas ya lleva el título de la página
-                cab = QLabel(titulo)
+                cab = QLabel(titulo.replace(" FR Sistemas", ""))    # ya hay artículos de otras marcas
                 cab.setObjectName("tituloSeccion")
                 cab.setWordWrap(True)
                 if titulo in self._secciones_guardables:
@@ -811,6 +818,8 @@ class TallerWidget(QWidget):
             form.setRowWrapPolicy(QFormLayout.WrapLongRows)   # nombre largo: el campo pasa abajo
             if n_sec == 0:
                 self._seccion_medidas(form, sec)
+            if any(p["nombre"] == "ref_esquinero" for p in sec["parametros"]):
+                form.addRow(self._etiqueta_marca(), self._selector_marca())
             for p in ([] if n_sec == 0 else sec["parametros"]):
                 nombre = p["nombre"]
                 if nombre not in self.defectos:
@@ -1865,18 +1874,50 @@ class TallerWidget(QWidget):
         if dlg.cambiado:
             self.catalogo_cambiado()
 
-    def catalogo_cambiado(self) -> None:
-        """Se editó el catálogo: listas de herrajes y placas al día y el case recalculado."""
+    # ------------------------------------------------------------------ marca de los herrajes
+    def _etiqueta_marca(self) -> QLabel:
+        w = QLabel("Marca de los herrajes")
+        w.setToolTip(_ayuda(self.AYUDA_MARCA))
+        return w
+
+    def _selector_marca(self) -> QComboBox:
+        self.cmb_marca = QComboBox()
+        self.cmb_marca.setToolTip(_ayuda(self.AYUDA_MARCA))
+        self._llenar_marcas()
+        self.cmb_marca.currentIndexChanged.connect(lambda *_: self._llenar_refs())
+        return self.cmb_marca
+
+    def _llenar_marcas(self) -> None:
+        from ...taller import catalogo as C
+        w = self.cmb_marca
+        marca = w.currentData() or ""
+        w.blockSignals(True)
+        w.clear()
+        w.addItem("Todas", "")
+        for m in C.marcas(catalogo().filas):
+            w.addItem(m, m)
+        w.setCurrentIndex(max(w.findData(marca), 0))
+        w.blockSignals(False)
+
+    def _llenar_refs(self) -> None:
+        """Las listas de herrajes, con la marca elegida. No cambia lo que ya está elegido."""
+        marca = self.cmb_marca.currentData() or ""
         for nombre, ed in self.editores.items():
             if isinstance(ed, _Editor) and isinstance(ed.widget, QComboBox) and nombre in REF_CATEGORIAS:
                 valor = ed.valor()
                 w = ed.widget
                 w.blockSignals(True)
                 w.clear()
-                _llenar_combo_catalogo(w, REF_CATEGORIAS[nombre], vacio=True)
+                _llenar_combo_catalogo(w, REF_CATEGORIAS[nombre], vacio=True, marca=marca, elegido=valor)
                 w.blockSignals(False)
                 ed.poner(valor)
-            elif isinstance(ed, _EditorTabla):
+
+    def catalogo_cambiado(self) -> None:
+        """Se editó el catálogo: listas de herrajes y placas al día y el case recalculado."""
+        self._llenar_marcas()
+        self._llenar_refs()
+        for ed in self.editores.values():
+            if isinstance(ed, _EditorTabla):
                 ed.refrescar_etiquetas()
         self.herrajes.catalogo_cambiado()
         self.recalcular()

@@ -446,6 +446,15 @@ class _Armado:
             ruedas_tipos=["freno" if i < int(P.get("rueda_frenos", 2) or 0) else "giratoria" for i in range(4)],
             bandejas=[], interior=interior, ruedas=[], pies=[],
         )
+        from . import modelos3d as _m3
+        piano = cat.dato(P.get("ref_bisagra", ""), "largo", 0) > 0
+        geo_base["ref_esquinero"] = P.get("ref_esquinero") or ""
+        geo_base["modelos"] = _m3.de_las_reglas(cat, {
+            "cierre": E.ref_cierre, "manija": E.ref_manija, "bisagra": "" if piano else P.get("ref_bisagra") or "",
+            "pie": P.get("ref_pie") or "", "rueda:giratoria": E.ref_rueda,
+            "rueda:freno": E.ref_rueda_freno or E.ref_rueda, "esquinero:" + geo_base["ref_esquinero"]:
+            geo_base["ref_esquinero"]})
+        self.A += _m3.problemas(geo_base["modelos"])
         geo_base.update(geo)
         mats = {}
         val = {"pared": E.t, "placa_largo": E.placa_largo, "placa_ancho": E.placa_ancho, "placa_esp": E.t,

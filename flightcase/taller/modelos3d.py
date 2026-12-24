@@ -8,6 +8,11 @@ Un artículo del catálogo puede tener en ``datos``:
   puesta: ``+Z`` (el que se usa si no se dice), ``-Z``, ``+X``, ``-X``, ``+Y`` o ``-Y``.
 - ``modelo_adentro``: cuántos mm del modelo quedan metidos en la placa (un cierre embutido,
   un conector): 0 = la pieza apoya sobre la cara de afuera.
+- ``modelo_giro``: grados (0, 90, 180 o 270) que se gira la pieza sobre la cara.
+
+Al cargar un modelo, ``detectar`` propone el frente y lo que entra en la placa mirando la forma
+de la pieza. El modelo se dibuja en los herrajes puestos a mano y en los que pone la app
+(``de_las_reglas`` y ``colocar_esquinero``); si no hay modelo van simplificados.
 
 Los triángulos de cada modelo se guardan al lado del .step (``.malla.npz``) para no volver a
 calcularlos cada vez que se abre la app.
@@ -19,8 +24,10 @@ import hashlib
 import os
 import re
 import shutil
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+import tempfile
+import zipfile
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -31,6 +38,7 @@ CARPETA = "modelos_3d"
 FRENTES = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")
 VERSION_CACHE = 1
 MAX_TRIANGULOS = 40000      # más que esto no hace falta para ver un herraje
+MAX_LIVIANO = 5000          # para los herrajes que se repiten en el case (8 esquineros, 4 ruedas…)
 
 
 def carpeta() -> str:
@@ -79,13 +87,13 @@ def _firma(r: str) -> Tuple[float, int]:
     return (st.st_mtime, st.st_size)
 
 
-def _guardar_cache(r: str, m: step_leer.Malla, firma: Tuple[float, int]) -> None:
+def _guardar_cache(r: str, m: step_leer.Malla, firma: Tuple[float, int], sufijo: str = "") -> None:
     largos = np.array([len(a) for a in m.aristas], dtype=np.int64)
     aristas = np.vstack(m.aristas) if m.aristas else np.zeros((0, 3))
     sol_ids = np.array([s for s, _m in m.solidos], dtype=np.int64)
     sol_m = np.array([mm for _s, mm in m.solidos]).reshape(-1, 4, 4)
     try:
-        with open(r + ".malla.npz", "wb") as f:
+        with open(r + sufijo + ".malla.npz", "wb") as f:
             np.savez_compressed(f, version=VERSION_CACHE, firma=np.array(firma, dtype=float),
                                 v=m.vertices.astype(np.float32), t=m.triangulos.astype(np.int32),
                                 aristas=aristas.astype(np.float32), largos=largos, sol_ids=sol_ids, sol_m=sol_m,
@@ -94,9 +102,9 @@ def _guardar_cache(r: str, m: step_leer.Malla, firma: Tuple[float, int]) -> None
         pass
 
 
-def _leer_cache(r: str, firma: Tuple[float, int]) -> Optional[step_leer.Malla]:
+def _leer_cache(r: str, firma: Tuple[float, int], sufijo: str = "") -> Optional[step_leer.Malla]:
     try:
-        with np.load(r + ".malla.npz", allow_pickle=True) as z:
+        with np.load(r + sufijo + ".malla.npz", allow_pickle=True) as z:
             if int(z["version"]) != VERSION_CACHE or tuple(z["firma"]) != tuple(float(x) for x in firma):
                 return None
             largos = z["largos"].tolist()
@@ -135,6 +143,29 @@ def cargar(nombre: str) -> Modelo:
     return mod
 
 
+def cargar_liviano(nombre: str) -> Modelo:
+    """El modelo con menos triángulos, para los herrajes que se repiten muchas veces en el case.
+    Al STEP del case va igual el original, entero."""
+    mod = cargar(nombre)
+    if mod.triangulos <= MAX_LIVIANO:
+        return mod
+    r = mod.ruta
+    firma, clave = _firma(r), r + "|liviano"
+    guardado = _memoria.get(clave)
+    if guardado and guardado[0] == firma:
+        return guardado[1]
+    malla = _leer_cache(r, firma, ".liviano")
+    if malla is None:
+        lo, hi = mod.malla.caja
+        malla = step_leer.leer(r).malla(tol_mm=float(np.linalg.norm(hi - lo)) / 50.0)
+        if len(malla.triangulos) >= mod.triangulos:
+            malla = mod.malla
+        _guardar_cache(r, malla, firma, ".liviano")
+    liviano = Modelo(r, malla)
+    _memoria[clave] = (firma, liviano)
+    return liviano
+
+
 def importar(origen: str, ref: str) -> Tuple[str, Modelo]:
     """Copia el .step a la carpeta de modelos y lo lee. Devuelve (nombre para el catálogo, modelo).
     Lanza ErrorStep si no se puede leer (y no deja la copia)."""
@@ -164,9 +195,9 @@ def importar(origen: str, ref: str) -> Tuple[str, Modelo]:
 # Orientación sobre la cara
 # ---------------------------------------------------------------------------
 
-def ejes_frente(frente: str) -> np.ndarray:
+def ejes_frente(frente: str, giro: float = 0) -> np.ndarray:
     """Matriz 3x3 cuyas filas son los ejes del modelo que van a lo ancho, a lo alto y hacia
-    afuera de la cara (a, b, c)."""
+    afuera de la cara (a, b, c), con la pieza girada `giro` grados (de a 90) sobre la cara."""
     frente = frente if frente in FRENTES else "+Z"
     s = -1.0 if frente[0] == "-" else 1.0
     eje = {"X": 0, "Y": 1, "Z": 2}[frente[1]]
@@ -174,13 +205,15 @@ def ejes_frente(frente: str) -> np.ndarray:
     afuera[eje] = s
     arriba = np.array([0.0, 1.0, 0.0]) if eje == 2 else np.array([0.0, 0.0, 1.0])
     ancho = np.cross(arriba, afuera)
+    for _ in range(int(round(giro / 90.0)) % 4):
+        ancho, arriba = -arriba, ancho
     return np.array([ancho, arriba, afuera])
 
 
-def orientacion(m: step_leer.Malla, frente: str = "+Z", adentro: float = 0.0) -> np.ndarray:
+def orientacion(m: step_leer.Malla, frente: str = "+Z", adentro: float = 0.0, giro: float = 0) -> np.ndarray:
     """Matriz 4x4 de las coordenadas del modelo (mm) a las de la pieza puesta: centrada a lo
     ancho y a lo alto, apoyada en c = 0 (menos lo que entra en la placa)."""
-    R = ejes_frente(frente)
+    R = ejes_frente(frente, giro)
     q = m.vertices @ R.T
     lo, hi = q.min(axis=0), q.max(axis=0)
     t = np.array([-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2] - float(adentro or 0)])
@@ -189,25 +222,289 @@ def orientacion(m: step_leer.Malla, frente: str = "+Z", adentro: float = 0.0) ->
     return M
 
 
-def medidas(m: step_leer.Malla, frente: str = "+Z") -> Tuple[float, float, float]:
+def medidas(m: step_leer.Malla, frente: str = "+Z", giro: float = 0) -> Tuple[float, float, float]:
     """(ancho, alto, fondo) de la pieza puesta, en mm."""
-    q = m.vertices @ ejes_frente(frente).T
+    q = m.vertices @ ejes_frente(frente, giro).T
     d = q.max(axis=0) - q.min(axis=0)
     return float(d[0]), float(d[1]), float(d[2])
 
 
-def del_articulo(datos: dict) -> Optional[Tuple[Modelo, np.ndarray, Tuple[float, float, float]]]:
-    """(modelo, orientación, medidas) del modelo de un artículo, o None si no tiene o no se lee."""
+def _numero(v: Any) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def del_articulo(datos: dict, liviano: bool = False,
+                 rueda: bool = False) -> Optional[Tuple[Modelo, np.ndarray, Tuple[float, float, float]]]:
+    """(modelo, orientación, medidas) del modelo de un artículo, o None si no tiene o no se lee.
+    Una `rueda` se centra por su placa (la rueda giratoria queda corrida) y no por toda la pieza."""
     nombre = datos.get("modelo") if isinstance(datos, dict) else None
     if not nombre or not isinstance(nombre, str):
         return None
-    mod = cargar(nombre)
+    mod = cargar_liviano(nombre) if liviano else cargar(nombre)
     frente = str(datos.get("modelo_frente") or "+Z").upper()
-    try:
-        adentro = float(datos.get("modelo_adentro") or 0)
-    except (TypeError, ValueError):
-        adentro = 0.0
-    return mod, orientacion(mod.malla, frente, adentro), medidas(mod.malla, frente)
+    adentro, giro = _numero(datos.get("modelo_adentro")), _numero(datos.get("modelo_giro"))
+    M = orientacion(mod.malla, frente, adentro, giro)
+    if rueda:
+        q = mod.malla.vertices @ M[:3, :3].T + M[:3, 3]
+        apoyo = q[q[:, 2] < q[:, 2].min() + 1.0]
+        M[:2, 3] -= (apoyo[:, :2].min(axis=0) + apoyo[:, :2].max(axis=0)) / 2
+    return mod, M, medidas(mod.malla, frente, giro)
+
+
+# ---------------------------------------------------------------------------
+# Reconocer la posición por la forma de la pieza
+# ---------------------------------------------------------------------------
+
+def _caras(m: step_leer.Malla) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(normal, área, centro) de cada triángulo."""
+    a, b, c = (m.vertices[m.triangulos[:, i]] for i in range(3))
+    n = np.cross(b - a, c - a)
+    doble = np.linalg.norm(n, axis=1)
+    return n / np.maximum(doble, 1e-12)[:, None], doble / 2, (a + b + c) / 3
+
+
+def detectar(m: step_leer.Malla, embutida: bool) -> Tuple[str, float]:
+    """(frente, cuánto entra en la placa) que corresponden a la forma de la pieza.
+
+    Una pieza `embutida` tiene un ala que apoya en el panel y una cubeta más honda de un lado: el
+    frente es el eje más corto y la cubeta va hacia adentro. Las demás apoyan sobre su cara plana
+    más grande (la placa de una rueda, la base de un pie)."""
+    V = m.vertices
+    lo, hi = V.min(axis=0), V.max(axis=0)
+    tam = hi - lo
+    if embutida:
+        eje = int(np.argmin(tam))
+        otros = [i for i in range(3) if i != eje]
+        borde = np.zeros(len(V), dtype=bool)        # vértices del contorno: son los del ala
+        for i in otros:
+            borde |= (V[:, i] < lo[i] + 0.01 * tam[i]) | (V[:, i] > hi[i] - 0.01 * tam[i])
+        z0, z1 = V[borde, eje].min(), V[borde, eje].max()
+        abajo, arriba = float(z0 - lo[eje]), float(hi[eje] - z1)
+        signo, adentro = ("+", abajo) if abajo >= arriba else ("-", arriba)
+        return signo + "XYZ"[eje], round(adentro, 2)
+    n, area, centro = _caras(m)
+    mejor, frente = -1.0, "+Z"
+    for eje in (2, 0, 1):
+        for signo in (1, -1):       # el frente mira al revés que la cara que apoya
+            base = lo[eje] if signo > 0 else hi[eje]
+            plana = (n[:, eje] * signo < -0.98) & (np.abs(centro[:, eje] - base) < 1.0)
+            total = float(area[plana].sum())
+            if total > mejor * 1.02:
+                mejor, frente = total, ("+" if signo > 0 else "-") + "XYZ"[eje]
+    return frente, 0.0
+
+
+def es_embutida(categoria: str, datos: Dict[str, Any]) -> bool:
+    """True si el herraje se mete en un calado de la placa."""
+    if categoria in ("plato", "cazoleta"):
+        return True
+    if categoria == "manija":
+        return (datos.get("tipo") or "embutida") == "embutida"
+    return categoria == "cierre" and datos.get("tipo") == "embutido"
+
+
+def poner_modelo(f: Dict[str, Any], nombre: str, m: step_leer.Malla) -> None:
+    """Le pone a un artículo su modelo, con el frente y lo que entra en la placa reconocidos por la
+    forma. Al cambiar el modelo se respeta lo que ya estaba escrito."""
+    d = f["datos"]
+    d["modelo"] = nombre
+    if f["categoria"] in ("esquinero", "conector", "extra", "rack") or d.get("modelo_frente"):
+        return
+    frente, adentro = detectar(m, es_embutida(f["categoria"], d))
+    d["modelo_frente"] = frente
+    if adentro > 0 and d.get("modelo_adentro") is None:
+        d["modelo_adentro"] = adentro
+
+
+def punta_esquinero(m: step_leer.Malla) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(signos, punta, patas) de un esquinero: hacia qué lado de cada eje del modelo mira su cara de
+    afuera, dónde se cruzan las tres caras de afuera y el largo de la pieza en cada eje."""
+    n, area, centro = _caras(m)
+    lo, hi = m.vertices.min(axis=0), m.vertices.max(axis=0)
+    signos, punta = np.ones(3), np.zeros(3)
+    for i in range(3):
+        plana = np.abs(n[:, i]) > 0.98
+        if plana.any():
+            medio = float((centro[plana, i] * area[plana]).sum() / area[plana].sum())
+        else:
+            medio = float((centro[:, i] * area).sum() / area.sum())
+        s_ = signos[i] = 1.0 if medio >= (lo[i] + hi[i]) / 2 else -1.0
+        afuera = n[:, i] * s_ > 0.98
+        punta[i] = hi[i] if s_ > 0 else lo[i]
+        if afuera.any():
+            # la cara más saliente que sea grande: la bola y los remaches sobresalen, pero son chicos
+            pos = np.round(centro[afuera, i] / 0.2).astype(int)
+            total = np.zeros(pos.max() - pos.min() + 1)
+            np.add.at(total, pos - pos.min(), area[afuera])
+            grandes = np.nonzero(total >= 0.25 * total.max())[0] + pos.min()
+            punta[i] = 0.2 * float(grandes.max() if s_ > 0 else grandes.min())
+    patas = np.where(signos > 0, punta - lo, hi - punta)
+    return signos, punta, patas
+
+
+def colocar_esquinero(m: step_leer.Malla, o: Sequence[float], ejes: Sequence[Sequence[float]]) -> np.ndarray:
+    """Matriz 4x4 que lleva el esquinero a la esquina `o`, con sus caras de afuera mirando hacia los
+    tres `ejes` (unitarios). La pata más larga, si la hay, va en vertical."""
+    signos, punta, patas = punta_esquinero(m)
+    E = np.array(ejes, dtype=float)
+    vertical = int(np.argmax(np.abs(E[:, 2])))
+    mejor: Optional[Tuple[float, np.ndarray]] = None
+    for orden in ((0, 1, 2), (1, 2, 0), (2, 0, 1), (0, 2, 1), (2, 1, 0), (1, 0, 2)):
+        R = np.stack([signos[i] * E[orden[i]] for i in range(3)], axis=1)
+        if np.linalg.det(R) < 0:        # sin espejar la pieza
+            continue
+        largo = float(patas[orden.index(vertical)])
+        if mejor is None or largo > mejor[0] + 0.5:
+            mejor = (largo, R)
+    assert mejor is not None
+    M = np.eye(4)
+    M[:3, :3] = mejor[1]
+    M[:3, 3] = np.array(o, dtype=float) - mejor[1] @ punta
+    return M
+
+
+# ---------------------------------------------------------------------------
+# Los herrajes que ponen las reglas
+# ---------------------------------------------------------------------------
+
+def de_las_reglas(cat: Any, refs: Dict[str, str]) -> Dict[str, dict]:
+    """{uso: dict(nombre, datos)} de los herrajes de las reglas que tienen modelo 3D. `refs` da el
+    artículo elegido para cada uso ("cierre", "manija", "rueda_freno", "esquinero"…)."""
+    out: Dict[str, dict] = {}
+    for uso, ref in refs.items():
+        fila = cat.fila(ref)
+        if fila and fila["datos"].get("modelo"):
+            out[uso] = dict(nombre=fila["nombre"], datos=dict(fila["datos"]))
+    return out
+
+
+def problemas(usos: Dict[str, dict]) -> List[str]:
+    """Avisos de los modelos que no se pudieron leer (esos herrajes se dibujan simplificados)."""
+    out: List[str] = []
+    for u in usos.values():
+        try:
+            cargar_liviano(str(u["datos"]["modelo"]))
+        except (step_leer.ErrorStep, OSError) as e:
+            texto = f"{u['nombre']}: no se pudo usar el modelo 3D: {e}. Se dibuja simplificado."
+            if texto not in out:
+                out.append(texto)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Cargar muchos modelos juntos
+# ---------------------------------------------------------------------------
+
+_TERMINACION = re.compile(r"(EZ|EK|CH|Z|K|C|S|N|BK)$")
+MAX_ZIP = 300 * 1024 * 1024     # tamaño descomprimido que se acepta por archivo
+
+
+def codigo(texto: str) -> str:
+    """El código sin barras, guiones ni espacios, para comparar («L905/915-K» = «l905 915k»)."""
+    return re.sub(r"[^A-Z0-9]", "", texto.upper())
+
+
+def _sin_terminacion(cod: str) -> str:
+    """El código sin las letras finales del color o el baño (L905915K -> L905915)."""
+    return _TERMINACION.sub("", cod) if re.search(r"\d(EZ|EK|CH|Z|K|C|S|N|BK)$", cod) else cod
+
+
+def reconocer(archivo: str, filas: Iterable[Dict[str, Any]]) -> List[int]:
+    """Posiciones en `filas` de los artículos a los que corresponde un archivo, por el código que
+    lleva en el nombre: primero el exacto y después el mismo herraje en otra terminación."""
+    nombre = codigo(re.sub(r"\.(step|stp|zip)$", "", os.path.basename(archivo), flags=re.I))
+    if not nombre:
+        return []
+    codigos = [(i, codigo(f["ref"])) for i, f in enumerate(filas)]
+    exactos = [i for i, c in codigos if c == nombre]
+    base = _sin_terminacion(nombre)
+    if not exactos:
+        mismos = [i for i, c in codigos if len(c) >= 4 and _sin_terminacion(c) == base]
+        if mismos:
+            return mismos
+        # el código dentro de un nombre más largo («Penn Elcom L905-915K latch»): el más largo
+        dentro = [(len(c), i) for i, c in codigos if len(c) >= 5 and c in nombre]
+        if not dentro:
+            return []
+        largo = max(n for n, _i in dentro)
+        exactos = [i for n, i in dentro if n == largo]
+        base = _sin_terminacion(dict(codigos)[exactos[0]])
+    return exactos + [i for i, c in codigos if i not in exactos and len(c) >= 4 and _sin_terminacion(c) == base]
+
+
+@dataclass
+class CargaModelos:
+    """Resultado de cargar varios modelos juntos."""
+    cargados: List[Tuple[str, str]] = field(default_factory=list)     # (archivo, ref)
+    sin_articulo: List[str] = field(default_factory=list)
+    errores: List[str] = field(default_factory=list)
+    tocadas: List[int] = field(default_factory=list)
+
+
+def _descomprimir(ruta_zip: str, destino: str) -> List[Tuple[str, str]]:
+    """[(nombre para reconocerlo, ruta)] de los .step que trae un .zip."""
+    out: List[Tuple[str, str]] = []
+    with zipfile.ZipFile(ruta_zip) as z:
+        internos = [x for x in z.infolist() if not x.is_dir() and x.filename.lower().endswith((".step", ".stp"))
+                    and not x.filename.startswith("__MACOSX")]
+        if sum(x.file_size for x in internos) > MAX_ZIP:
+            raise step_leer.ErrorStep("el .zip es demasiado grande")
+        for n, x in enumerate(internos):
+            copia = os.path.join(destino, f"{len(os.listdir(destino))}_{n}.step")   # nunca con la ruta del .zip
+            with z.open(x) as de, open(copia, "wb") as a:
+                shutil.copyfileobj(de, a)
+            out.append((os.path.basename(x.filename), copia))
+    return out
+
+
+def cargar_varios(rutas: Iterable[str], filas: List[Dict[str, Any]], categorias: Sequence[str]) -> CargaModelos:
+    """Carga los .step (o los .zip que los traen) y le pone a cada artículo de `filas` el suyo,
+    reconocido por el código. Los del mismo herraje en otra terminación lo toman si no tienen uno."""
+    R = CargaModelos()
+    with tempfile.TemporaryDirectory() as tmp:
+        lista: List[Tuple[List[str], str]] = []       # (nombres donde buscar el código, ruta)
+        for r in rutas:
+            base = os.path.basename(r)
+            if not r.lower().endswith(".zip"):
+                lista.append(([base], r))
+                continue
+            try:
+                internos = _descomprimir(r, tmp)
+            except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError, step_leer.ErrorStep) as e:
+                R.errores.append(f"{base}: {e}")
+                continue
+            if not internos:
+                R.errores.append(f"{base}: no trae ningún archivo .step")
+            for nombre, copia in internos:
+                lista.append(([nombre, base] if len(internos) == 1 else [nombre], copia))
+        for nombres, origen in lista:
+            indices: List[int] = []
+            for nombre in nombres:
+                indices = [i for i in reconocer(nombre, filas) if filas[i]["categoria"] in categorias]
+                if indices:
+                    break
+            if not indices:
+                R.sin_articulo.append(nombres[0])
+                continue
+            primero = codigo(filas[indices[0]]["ref"])
+            try:
+                guardado, mod = importar(origen, filas[indices[0]]["ref"])
+            except (step_leer.ErrorStep, OSError) as e:
+                R.errores.append(f"{nombres[0]}: {e}")
+                continue
+            for i in indices:
+                f = filas[i]
+                if codigo(f["ref"]) != primero and f["datos"].get("modelo"):
+                    continue
+                f = {**f, "datos": dict(f["datos"])}
+                poner_modelo(f, guardado, mod.malla)
+                filas[i] = f
+                R.cargados.append((nombres[0], f["ref"]))
+                R.tocadas.append(i)
+    return R
 
 
 def resumen(m: Modelo, frente: str = "+Z") -> str:
