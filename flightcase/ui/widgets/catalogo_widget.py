@@ -7,8 +7,8 @@ import copy
 import os
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QBrush, QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QPushButton,
     QSplitter,
@@ -102,6 +103,12 @@ class CatalogoDialog(QDialog):
         self.buscar.setPlaceholderText("Buscar por ref, nombre, proveedor o nota…")
         self.buscar.textChanged.connect(self._filtrar)
         fila.addWidget(self.buscar, 1)
+        fila.addWidget(QLabel("Marca:"))
+        self.cmb_marca = QComboBox()
+        self.cmb_marca.setToolTip("Mostrar sólo los artículos de una marca (la columna Proveedor)")
+        self._llenar_marcas()
+        self.cmb_marca.currentIndexChanged.connect(self._filtrar)
+        fila.addWidget(self.cmb_marca)
         self.chk_mios = QCheckBox("Sólo los míos")
         self.chk_mios.setToolTip("Mostrar sólo los artículos que cargaste o cambiaste")
         self.chk_mios.toggled.connect(self._filtrar)
@@ -128,14 +135,25 @@ class CatalogoDialog(QDialog):
                 ("− Quitar", self.quitar, "Saca los artículos elegidos de las listas"),
                 ("Restaurar original", self.restaurar, "Vuelve los artículos elegidos a como vienen con la app"),
                 ("Recuperar quitados…", self.recuperar_quitados, "Vuelve a poner los artículos de la app que quitaste"),
-                ("Modelo 3D…", self.modelo_3d, "Carga el modelo 3D (.step) que da el fabricante para el artículo elegido"),
+                ("Modelos 3D ▾", (
+                    ("Cargar uno para el artículo elegido…", self.modelo_3d),
+                    ("Cargar varios juntos, por código…", self.modelos_3d),
+                    ("Abrir la página del fabricante", self.abrir_pagina)),
+                 "Modelos 3D (.step) que da el fabricante: uno para el artículo elegido, o muchos juntos (.step o los "
+                 ".zip como se bajan), cada uno al artículo que tiene su código"),
                 ("Dibujo del calado…", self.dibujo_calado, "Carga un .dxf o .svg con la forma del calado del artículo "
                  "elegido (manijas, cierres, cazoletas, platos, conectores y accesorios)"),
                 ("Importar planilla…", self.importar, "Agrega o actualiza artículos desde un CSV (por ref)"),
                 ("Exportar planilla…", self.exportar, "Guarda en un CSV los artículos que se ven en la tabla")):
             b = QPushButton(texto)
             b.setToolTip(ayuda_b)
-            b.clicked.connect(lambda _=False, s=slot: s())
+            if isinstance(slot, tuple):
+                menu = QMenu(b)
+                for nombre, accion in slot:
+                    menu.addAction(nombre, lambda s=accion: s())
+                b.setMenu(menu)
+            else:
+                b.clicked.connect(lambda _=False, s=slot: s())
             botones.addWidget(b)
         botones.addStretch(1)
         cerrar = QPushButton("Cerrar")
@@ -268,13 +286,25 @@ class CatalogoDialog(QDialog):
             return tipo if isinstance(tipo, tuple) else None
         return None
 
+    def _llenar_marcas(self) -> None:
+        marca = self.cmb_marca.currentData() or ""
+        self.cmb_marca.blockSignals(True)
+        self.cmb_marca.clear()
+        self.cmb_marca.addItem("Todas", "")
+        for m in C.marcas(self.filas):
+            self.cmb_marca.addItem(m, m)
+        self.cmb_marca.setCurrentIndex(max(self.cmb_marca.findData(marca), 0))
+        self.cmb_marca.blockSignals(False)
+
     def _filtrar(self, *_args) -> None:
         t = self.buscar.text().strip().lower()
         mios = self.chk_mios.isChecked()
+        marca = self.cmb_marca.currentData() or ""
         for r, i in enumerate(self._indices):
             f = self.filas[i]
             texto = " ".join(str(f.get(k, "")) for k in ("ref", "nombre", "proveedor", "nota")).lower()
-            oculto = (bool(t) and t not in texto) or (mios and f.get("origen") == "incluido")
+            oculto = (bool(t) and t not in texto) or (mios and f.get("origen") == "incluido") \
+                or not C.es_de_marca(f, marca)
             self.tabla.setRowHidden(r, oculto)
 
     def _estado(self, texto: str = "") -> None:
@@ -347,6 +377,7 @@ class CatalogoDialog(QDialog):
             self.tabla.scrollToItem(self.tabla.item(r, c))
 
     def _rehacer(self, elegir: Optional[int] = None) -> None:
+        self._llenar_marcas()
         self._llenar_categorias()
         self._llenar()
         if elegir is not None:
@@ -455,7 +486,7 @@ class CatalogoDialog(QDialog):
             caja.addButton("Cancelar", QMessageBox.RejectRole)
             caja.exec()
             if caja.clickedButton() is quitar:
-                for k in ("modelo", "modelo_frente", "modelo_adentro"):
+                for k in ("modelo", "modelo_frente", "modelo_adentro", "modelo_giro"):
                     f["datos"].pop(k, None)
                 self.filas[i] = f
                 self._guardar([f])
@@ -477,20 +508,68 @@ class CatalogoDialog(QDialog):
             QMessageBox.warning(self, "Modelo 3D", f"No se pudo leer {os.path.basename(ruta)}:\n{e}")
             return None
         self.unsetCursor()
-        f["datos"]["modelo"] = nombre
+        modelos3d.poner_modelo(f, nombre, mod.malla)
         frente = f["datos"].get("modelo_frente") or "+Z"
         a, b, c = modelos3d.medidas(mod.malla, frente)
         self.filas[i] = f
         self._guardar([f])
         self._rehacer(i)
         texto = (f"{f['ref']}: modelo {nombre} cargado ({a:.1f} x {b:.1f} mm, {c:.1f} mm de alto con el frente "
-                 f"{frente}). Ponelo con «Herrajes a mano»; si queda de costado, cambiá «Frente del modelo».")
+                 f"{frente}). Se dibuja en los cases que usan el artículo; si queda de costado, cambiá «Frente del "
+                 "modelo» o «Giro del modelo».")
         avisos = modelos3d.avisos(mod)
         self._estado(texto)
         if avisos:
             QMessageBox.information(self, "Modelo 3D", texto + "\n\nAlgunas caras no se pudieron dibujar (en el STEP "
                                     "del case van igual, completas):\n" + "\n".join(avisos[:10]))
         return texto
+
+    def modelos_3d(self, rutas: Optional[List[str]] = None):
+        """Carga muchos modelos STEP juntos: cada uno va al artículo que tiene su código."""
+        from ...taller import modelos3d
+        if not rutas:
+            rutas, _ = QFileDialog.getOpenFileNames(self, "Cargar modelos 3D", "",
+                                                    "Modelos STEP (*.step *.stp *.zip *.STEP *.STP *.ZIP);;Todos (*)")
+        if not rutas:
+            return None
+        self.setCursor(Qt.WaitCursor)
+        try:
+            r = modelos3d.cargar_varios(rutas, self.filas, C.CON_MODELO)
+        finally:
+            self.unsetCursor()
+        if r.tocadas:
+            self._guardar([self.filas[i] for i in r.tocadas])
+            self._rehacer(r.tocadas[0])
+        texto = f"Modelos 3D: {len(r.cargados)} artículo(s) con modelo nuevo."
+        self._estado(texto)
+        partes = [texto]
+        if r.cargados:
+            partes.append("\n".join(f"{ref}: {archivo}" for archivo, ref in r.cargados[:20])
+                          + (f"\n… y {len(r.cargados) - 20} más." if len(r.cargados) > 20 else ""))
+        if r.sin_articulo:
+            partes.append("No se reconoció el código de estos archivos. Ponele al archivo el código del artículo, o "
+                          "elegí el artículo y usá «Cargar uno»:\n" + "\n".join(r.sin_articulo[:15]))
+        if r.errores:
+            partes.append("No se pudieron leer:\n" + "\n".join(r.errores[:15]))
+        QMessageBox.information(self, "Modelos 3D", "\n\n".join(partes))
+        return r
+
+    def abrir_pagina(self) -> str:
+        """Abre en el navegador la página del modelo 3D (o del producto) del artículo elegido."""
+        elegidas = self._elegidas()
+        if len(elegidas) != 1:
+            self._estado("Elegí un artículo de Penn Elcom para abrir su página.")
+            return ""
+        f = self.filas[elegidas[0]]
+        url, es_modelo = C.pagina(f)
+        if not url:
+            self._estado(f"{f['ref']}: no se conoce la página del fabricante.")
+            return ""
+        QDesktopServices.openUrl(QUrl(url))
+        self._estado(f"{f['ref']}: bajá el modelo en formato STEP (pide una cuenta gratis) y después usá «Cargar "
+                     "varios juntos»." if es_modelo else f"{f['ref']}: en la página del producto, el modelo está en "
+                     "«View 3D Drawing». Bajalo en formato STEP y usá «Cargar varios juntos».")
+        return url
 
     def dibujo_calado(self, ruta: Optional[str] = None) -> Optional[str]:
         """Carga el contorno del calado (.dxf o .svg) del artículo elegido y le pone la forma «dibujo»."""

@@ -471,7 +471,7 @@ def aplicar(P: Dict[str, Any], geo: Dict[str, Any], paneles: Sequence[Any], X: f
         if categoria != "logo" and datos.get("modelo"):
             from . import modelos3d, step_leer
             try:
-                info = modelos3d.del_articulo(datos)
+                info = modelos3d.del_articulo(datos, rueda=forma == "rueda")
             except (step_leer.ErrorStep, OSError) as e:
                 R.avisos.append(s(nombre, " (herraje a mano ", i + 1, "): no se pudo usar el modelo 3D: ", e,
                                   ". Se dibuja simplificado."))

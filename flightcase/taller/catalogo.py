@@ -1,6 +1,7 @@
 """Catálogo editable de herrajes, perfiles y placas.
 
-El catálogo que viene con la app (resources/catalogo_fr.json) es de solo lectura. Lo que el
+El catálogo que viene con la app (resources/catalogo_fr.json y, con los herrajes de Penn Elcom,
+resources/catalogo_penn_elcom.json) es de solo lectura. Lo que el
 usuario cambia se guarda aparte, en su carpeta de datos (catalogo_propio.json):
 
 - ``articulos``: filas propias. Una fila con la ref de un artículo incluido lo reemplaza
@@ -28,6 +29,12 @@ from ..archivos import escribir_json, leer_json
 from ..paths import bundled_resource, user_resource
 
 ARCHIVO = "catalogo_propio.json"
+ARCHIVOS_INCLUIDOS = ("catalogo_fr.json", "catalogo_penn_elcom.json")
+PENN_ELCOM = "Penn Elcom"
+PENN_WEB = "https://www.penn-elcom.com/flight-case-hardware"
+PENN_SECCIONES = {"cierre": "/latches", "manija": "/handles", "esquinero": "/corners", "angulo": "/extrusions",
+                  "bisagra": "/hinges-lid-stays", "tope": "/hinges-lid-stays", "rueda": "/castors-wheels",
+                  "rueda_otra": "/castors-wheels", "plato": "/castors-wheels/castor-dishes", "pie": "/feet"}
 CAMPOS_FIJOS = ("ref", "categoria", "nombre", "datos", "verificado", "proveedor", "nota")
 
 # Categorías en el orden en que se muestran: (clave, nombre, medidas). Cada medida es
@@ -153,19 +160,22 @@ for _c, _n, _m in CATEGORIAS:
     if _c in _CON_PESO:
         _m.append(("peso", "Peso (g)", "num", "Peso de una unidad en gramos, para el peso total del case (pesala o sacala de la ficha del proveedor)."))
 # Modelo 3D (STEP) del fabricante: se dibuja en la vista 3D y va tal cual al STEP del case
-# (en los herrajes puestos a mano). Ver modelos3d.py.
-CON_MODELO = ("manija", "cierre", "bisagra", "tope", "pie", "rueda", "rueda_otra", "plato", "escuadra",
+# (en los herrajes que pone la app y en los puestos a mano). Ver modelos3d.py.
+CON_MODELO = ("manija", "cierre", "bisagra", "tope", "pie", "rueda", "rueda_otra", "plato", "cazoleta", "escuadra",
               "conector", "extra", "esquinero", "rack")
 FRENTES_MODELO = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")
 for _c, _n, _m in CATEGORIAS:
     if _c in CON_MODELO:
         _m += [
-            ("modelo", "Modelo 3D", "texto", "Archivo .step de la pieza (botón «Modelo 3D…»). Se ve en la vista 3D y "
-             "va con sus curvas al STEP del case, en los herrajes puestos a mano."),
+            ("modelo", "Modelo 3D", "texto", "Archivo .step de la pieza (botón «Modelos 3D»). Se ve en la vista 3D y "
+             "va con sus curvas al STEP del case."),
             ("modelo_frente", "Frente del modelo", FRENTES_MODELO, "Qué eje del modelo mira hacia afuera del case "
-             "(vacío = +Z). Si la pieza aparece de costado o al revés, probá con otro."),
+             "(vacío = +Z). Si la pieza aparece de costado o al revés, probá con otro. En los esquineros no se usa: "
+             "la app busca la punta sola."),
             ("modelo_adentro", "Entra en la placa", "num", "Cuántos mm del modelo quedan metidos en la placa "
              "(cierres embutidos, conectores). 0 = apoya sobre la cara."),
+            ("modelo_giro", "Giro del modelo", ("0", "90", "180", "270"), "Cuántos grados se gira el modelo sobre la "
+             "cara (vacío = 0). Sirve si un cierre o una rueda aparece acostado o cabeza abajo."),
         ]
 # Calado y agujeros de cada herraje para la CNC (perforaciones.py y produccion.py)
 CON_CALADO = ("cierre", "manija", "cazoleta", "plato", "conector", "extra")
@@ -204,8 +214,52 @@ COLUMNAS_CSV = [("Ref", "ref"), ("Categoría", "categoria"), ("Nombre", "nombre"
 # ---------------------------------------------------------------------------
 
 def incluido() -> List[Dict[str, Any]]:
-    """El catálogo que viene con la app."""
-    return json.loads(bundled_resource("catalogo_fr.json").read_text(encoding="utf-8"))
+    """El catálogo que viene con la app: el general y los de cada marca."""
+    return [f for archivo in ARCHIVOS_INCLUIDOS
+            for f in _leer_incluido(archivo)]
+
+
+def _leer_incluido(archivo: str) -> List[Dict[str, Any]]:
+    filas = json.loads(bundled_resource(archivo).read_text(encoding="utf-8"))
+    return [{k: v for k, v in f.items() if k not in ("web", "web_3d")} for f in filas]
+
+
+def _direcciones() -> Dict[str, Dict[str, str]]:
+    """{ref: fila} del catálogo de Penn Elcom, con las direcciones de su página."""
+    if "web" not in _cache:
+        filas = json.loads(bundled_resource("catalogo_penn_elcom.json").read_text(encoding="utf-8"))
+        _cache["web"] = {f["ref"]: f for f in filas}
+    return _cache["web"]
+
+
+# ---------------------------------------------------------------------------
+# Marcas
+# ---------------------------------------------------------------------------
+
+def marcas(filas: Iterable[Dict[str, Any]]) -> List[str]:
+    """Las marcas (proveedores) que hay en el catálogo, sin repetir y en orden alfabético."""
+    por_clave: Dict[str, str] = {}
+    for f in filas:
+        m = str(f.get("proveedor") or "").strip()
+        if m:
+            por_clave.setdefault(m.lower(), m)
+    return [por_clave[k] for k in sorted(por_clave)]
+
+
+def es_de_marca(f: Dict[str, Any], marca: str) -> bool:
+    """True si el artículo es de esa marca (sin marca elegida, todos)."""
+    return not marca or str(f.get("proveedor") or "").strip().lower() == marca.strip().lower()
+
+
+def pagina(f: Dict[str, Any]) -> Tuple[str, bool]:
+    """(dirección, es la del modelo 3D) donde el fabricante publica el artículo; ("", False) si no
+    se sabe. Las direcciones vienen con el catálogo de la app, no se guardan con los cambios."""
+    if not es_de_marca(f, PENN_ELCOM):
+        return "", False
+    orig = _direcciones().get(f["ref"], {})
+    if orig.get("web_3d"):
+        return orig["web_3d"], True
+    return orig.get("web") or PENN_WEB + PENN_SECCIONES.get(f["categoria"], ""), False
 
 
 def _limpia(f: Dict[str, Any]) -> Optional[Dict[str, Any]]:

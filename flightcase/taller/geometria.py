@@ -498,6 +498,15 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             k.calados.append((p.nombre, [k._p(_sum(o, _mul(u, a), _mul(vv, b)), False)
                                          for a, b in _rect_redondeado(x0, y0, x1, y1, c.radio)]))
             sol_panel.agujeros.append(k.calados[-1][1])
+            centro_c = _sum(o, _mul(u, c.cx), _mul(vv, c.cy))
+            propio = id(c) in man_ids       # los puestos a mano llevan el modelo de su artículo
+            uso_c = {"encastre": "plato", "cazoleta": "cazoleta", "manija": "manija"}.get(c.tipo.split(" ")[0])
+            paso_c = P_MANIJAS if uso_c == "manija" else P_RUEDAS
+            art = _de_reglas(geo, uso_c) if uso_c and not propio and k.visible(paso_c) else None
+            if art is not None:
+                _modelo_en_cara(k, art, centro_c, u, vv, fuera,
+                                col_m(c, paso_c, "herraje" if uso_c == "manija" else "plato"), (c.ancho, c.alto))
+                continue
             if c.tipo.startswith("encastre") and k.visible(P_RUEDAS) and id(c) not in con_modelo:
                 # plato de apilado: reborde por fuera y cubeta metida en la tapa (encastre de flightcase.scad)
                 ala, prof = geo.get("encastre_ala", 10), geo.get("encastre_prof", 30)
@@ -534,7 +543,32 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         for m in marcas.get(p.id, []):
             if id(m) in con_modelo:
                 continue
-            if m.tipo == "manija_sup" and k.visible(P_MANIJAS):
+            art = None
+            if id(m) not in man_ids:
+                art = _de_reglas(geo, {"manija_sup": "manija", "cierre_acceso": "cierre"}.get(m.tipo, m.tipo)
+                                 if m.tipo in ("manija_sup", "cierre_acceso", "cierre", "bisagra", "pie") else "")
+            if art is not None and m.tipo == "manija_sup":
+                if k.visible(P_MANIJAS):
+                    _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y)), u, vv, fuera,
+                                    k.color(P_MANIJAS, "herraje"), (m.ancho, m.alto))
+            elif art is not None and m.tipo in ("cierre", "bisagra"):
+                # el modelo es la pieza entera: va una sola vez, con la mitad del cuerpo
+                if grupo == "cuerpo" and k.visible(P_CIERRES):
+                    d = 1 if m.texto == "c1" else -1
+                    dy, saliente = _lugar_cierre(geo, m.tipo, s)
+                    _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y + d * dy), _mul(fuera, saliente)),
+                                    u, _mul(vv, d), fuera, col_m(m, P_CIERRES, "cierre"))
+            elif art is not None and m.tipo == "cierre_acceso":
+                if m.panel in ("cuerpo_izq", "cuerpo_der") and k.visible(P_CIERRES):
+                    d = 1 if m.texto == "+" else -1
+                    junta = geo["cierre_m_alto"] - geo["cierre_m_sup"] + geo["j_acc"] / 2
+                    _modelo_en_cara(k, art, _sum(o, _mul(u, m.x + d * junta), _mul(vv, m.y), _mul(fuera, s)), vv,
+                                    _mul(u, d), fuera, k.color(P_CIERRES, "cierre"))
+            elif art is not None and m.tipo == "pie":
+                if (geo["horizontal"] or geo["frontal"]) and k.visible(P_RUEDAS):
+                    _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y), _mul(fuera, ex * 2.2)), u, vv, fuera,
+                                    k.color(P_RUEDAS, "herraje"))
+            elif m.tipo == "manija_sup" and k.visible(P_MANIJAS):
                 _manija_superficie(k, o, u, vv, n, m.x, m.y, m.ancho, k.color(P_MANIJAS, "herraje"))
             elif m.tipo == "cierre_acceso" and k.visible(P_CIERRES):
                 dx = 1 if m.texto == "+" else -1
@@ -655,13 +689,15 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             _remache(k, _sum(o, _mul(a, e_ar), _mul(b, -ala / 2), _mul(c, zc_)), a, b, c)
             _remache(k, _sum(o, _mul(b, e_ar), _mul(a, -ala / 2), _mul(c, zc_)), b, a, c)
 
-    def esquinero(o: Vec, a: Vec, b: Vec, c: Vec, p_: float = geo["esq_pata"]) -> None:
+    def esquinero(o: Vec, a: Vec, b: Vec, c: Vec, p_: float = geo["esq_pata"], ref: str = "") -> None:
         if not k.visible(P_ESQ):
             return
         e = 1.5
         # va por encima de los ángulos: corrido hacia afuera el espesor del perfil en las tres caras
         o = _sum(o, _mul(_sum(a, b, c), ex * 2.4 + e_ar))
         col = k.color(P_ESQ, "herraje")
+        if _esquinero_modelo(k, geo, ref, o, a, b, c, col):
+            return
         k.caja(_sum(o, _mul(b, -p_), _mul(c, -p_)), a, b, c, e, p_, p_, col, ComponentLayer.BASE_ALU, "Esquinero")
         k.caja(_sum(o, _mul(a, -p_), _mul(c, -p_)), a, b, c, p_, e, p_, col, ComponentLayer.BASE_ALU, "Esquinero")
         k.caja(_sum(o, _mul(a, -p_), _mul(b, -p_)), a, b, c, p_, p_, e, col, ComponentLayer.BASE_ALU, "Esquinero")
@@ -706,7 +742,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         k.giro = giro_de.get(grupo)
         o = _sum(es["o"], (0, 0, desplaz.get(grupo, 0.0)))
         d_c, d_s = len(k.caras), len(k.solidos)
-        esquinero(o, es["a"], es["b"], es["c"], es["pata"])
+        esquinero(o, es["a"], es["b"], es["c"], es["pata"], es["ref"] or "")
         k.marcar(d_c, d_s, es["id"], es["color"] if k.color(P_ESQ, "herraje") != "resalte" else "", ("herraje",))
     k.giro = None
 
@@ -736,7 +772,12 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                 _rueda(k, geo, (0, 0, lift_pie), (1, 0, 0), (0, 1, 0), (0, 0, -1), cx, cy, tipo == "freno", ex,
                        tipo, hundir)
         if not (geo["horizontal"] or geo["frontal"]):
+            art = _de_reglas(geo, "pie")
             for cx, cy in geo["pies"]:
+                if art is not None:
+                    _modelo_en_cara(k, art, (cx, cy, lift_pie - ex * 2.2), (1, 0, 0), (0, 1, 0), (0, 0, -1),
+                                    k.color(P_RUEDAS, "rueda"))
+                    continue
                 d = geo["pie_d"]
                 k.cilindro((cx, cy, lift_pie - ex * 2.2 - geo["pie_h"] / 2), (0, 0, 1), (1, 0, 0), (0, 1, 0), d / 2,
                            geo["pie_h"], k.color(P_RUEDAS, "rueda"), ComponentLayer.BASE_ALU, "Pie")
@@ -938,9 +979,16 @@ def _rueda(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, fuera: Vec, cx: f
 
     `tipo` "fija" dibuja la rueda sin giratorio, con el eje bajo el centro de la placa; las medidas
     de cada tipo salen de geo["rueda_dims"]. `hundir` mete la placa dentro del case (cazoleta)."""
+    resalta = k.op.paso < 99 and k.op.paso == P_RUEDAS
+    uso = tipo or ("freno" if freno else "giratoria")
+    art = _de_reglas(geo, "rueda:" + uso, rueda=True)
+    if art is not None:
+        _modelo_en_cara(k, art, _sum(o, _mul(u, cx), _mul(v, cy), _mul(fuera, ex * 2.2 - hundir)), u, v, fuera,
+                        "resalte" if resalta else "rueda_horq")
+        return
     pl, d = geo["rueda_placa"], geo["rueda_diametro"]
     alto = geo["rueda_alto"] or (d + 25)
-    dims = (geo.get("rueda_dims") or {}).get(tipo or ("freno" if freno else "giratoria"))
+    dims = (geo.get("rueda_dims") or {}).get(uso)
     if dims and geo["rueda_alto"]:
         d, alto = dims[0], dims[1]
     fija = tipo == "fija"
@@ -948,7 +996,6 @@ def _rueda(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, fuera: Vec, cx: f
     hf = alto - d
     base = _sum(o, _mul(u, cx), _mul(v, cy), _mul(fuera, ex * 2.2 - hundir))
     L = lambda a, b, c: _sum(base, _mul(u, a), _mul(v, b), _mul(fuera, c))   # coords de rueda_3d
-    resalta = k.op.paso < 99 and k.op.paso == P_RUEDAS
     c_placa = "resalte" if resalta else "rueda_placa"
     c_horq = "resalte" if resalta else "rueda_horq"
     k.caja(L(-pl[0] / 2, -pl[1] / 2, 0), u, v, fuera, pl[0], pl[1], 4, c_placa, ComponentLayer.BASE_ALU, "Rueda")
@@ -1057,12 +1104,65 @@ def _manija_superficie(k: _Constructor, o: Vec, u: Vec, v: Vec, n: Vec, x: float
     k.cilindro(P(x, y, 10), u, v, fuera, 7, ancho - 30, "rueda", ComponentLayer.BASE_ALU, "Manija", lados=14)
 
 
+def _de_reglas(geo: dict, uso: str, rueda: bool = False):
+    """(nombre, modelo, orientación, medidas) del modelo STEP de un herraje que ponen las reglas, o
+    None si el artículo elegido no tiene (va simplificado)."""
+    art = (geo.get("modelos") or {}).get(uso)
+    if not art:
+        return None
+    from . import modelos3d, step_leer
+    try:
+        info = modelos3d.del_articulo(art["datos"], liviano=True, rueda=rueda)
+    except (step_leer.ErrorStep, OSError):
+        return None
+    return (art["nombre"],) + info if info else None
+
+
+def _modelo_en_cara(k: _Constructor, art, centro: Vec, u: Vec, v: Vec, fuera: Vec, color: str,
+                    hueco: Optional[Tuple[float, float]] = None) -> None:
+    """Pone el modelo de una regla apoyado en `centro`, con lo alto hacia `v`. Con `hueco` (ancho y
+    alto del calado o de la placa) lo gira 90° si hace falta para que el lado largo coincida."""
+    import numpy as np
+    nombre, mod, orient, med = art
+    if hueco and abs(hueco[0] - hueco[1]) > 1 and abs(med[0] - med[1]) > 1 and \
+            (hueco[0] > hueco[1]) != (med[0] > med[1]):
+        u, v = v, u
+    A, B, C = (np.array(x, dtype=float) for x in (u, v, fuera))
+    if float(np.dot(np.cross(A, B), C)) < 0:     # siempre derecho, nunca espejado
+        A = -A
+    local = np.eye(4)
+    local[:3, 0], local[:3, 1], local[:3, 2], local[:3, 3] = A, B, C, centro
+    k.modelo(mod, orient, local, color, ComponentLayer.BASE_ALU, nombre)
+
+
+def _lugar_cierre(geo: dict, tipo: str, s: float) -> Tuple[float, float]:
+    """(alto, saliente) del centro del modelo de un cierre o bisagra respecto de su marca en el
+    cuerpo: uno embutido va en su calado; los de superficie, sobre el perfil, centrados en la junta."""
+    datos = geo["modelos"][tipo]["datos"]
+    if tipo == "cierre" and datos.get("tipo") == "embutido" and datos.get("corte"):
+        return -2.0 - float(datos["corte"][1]) / 2, 0.0
+    return geo["cierre_m_alto"], s
+
+
+def _esquinero_modelo(k: _Constructor, geo: dict, ref: str, o: Vec, a: Vec, b: Vec, c: Vec, color: str) -> bool:
+    """El modelo STEP de un esquinero en la esquina `o` (cruce de las caras donde apoya)."""
+    import numpy as np
+    art = _de_reglas(geo, "esquinero:" + ref) if ref else None
+    if art is None:
+        return False
+    from . import modelos3d
+    chapa = 1.5
+    local = modelos3d.colocar_esquinero(art[1].malla, _sum(o, _mul(_sum(a, b, c), chapa)), (a, b, c))
+    k.modelo(art[1], np.eye(4), local, color, ComponentLayer.BASE_ALU, art[0])
+    return True
+
+
 def _herraje_con_modelo(k: _Constructor, o: Vec, u: Vec, v: Vec, fuera: Vec, h, color: str, capa: int) -> bool:
     """El modelo STEP del herraje en su lugar; False si no se pudo cargar (va simplificado)."""
     import numpy as np
     from . import modelos3d, step_leer
     try:
-        info = modelos3d.del_articulo(h.datos)
+        info = modelos3d.del_articulo(h.datos, rueda=h.forma == "rueda")
     except (step_leer.ErrorStep, OSError):
         return False
     if info is None:
@@ -1101,7 +1201,7 @@ def _herraje_manual(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec, 
         d = h.datos
         g2 = dict(geo, rueda_placa=list(d.get("placa") or [h.pw, h.ph]),
                   rueda_diametro=float(d.get("diametro", 100)), rueda_alto=float(d.get("alto", 0)),
-                  rueda_dims=None)
+                  rueda_dims=None, modelos=None)
         if h.giro_panel % 180:
             _rueda(k, g2, o, v, u, fuera, h.py, h.px, bool(d.get("freno")), ex, "fija" if d.get("tipo") == "fija" else "")
         else:

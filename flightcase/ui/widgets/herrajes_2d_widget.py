@@ -495,10 +495,23 @@ class HerrajesManualesWidget(QWidget):
         self._init_ui()
 
     def _llenar_refs(self) -> None:
+        from ...taller import catalogo as C
         elegido = self.cmb_ref.currentData()
+        colocables = hm.catalogo_colocable(self.cat)
+        marca = self.cmb_marca.currentData() or ""
+        self.cmb_marca.blockSignals(True)
+        self.cmb_marca.clear()
+        self.cmb_marca.addItem("Todas las marcas", "")
+        for m in C.marcas(colocables):
+            self.cmb_marca.addItem(m, m)
+        self.cmb_marca.setCurrentIndex(max(self.cmb_marca.findData(marca), 0))
+        self.cmb_marca.blockSignals(False)
+        marca = self.cmb_marca.currentData() or ""
         self.cmb_ref.blockSignals(True)
         self.cmb_ref.clear()
-        for fila in hm.catalogo_colocable(self.cat):
+        for fila in colocables:
+            if not C.es_de_marca(fila, marca):
+                continue
             self.cmb_ref.addItem(f"{NOMBRE_CATEGORIA.get(fila['categoria'], fila['categoria'])} · {fila['nombre']} "
                                  f"({fila['ref']})", fila["ref"])
         self.cmb_ref.addItem("Pieza propia (nombre y medida)…", PIEZA_PROPIA)
@@ -522,6 +535,10 @@ class HerrajesManualesWidget(QWidget):
         self.cmb_cara.currentIndexChanged.connect(lambda *_: self._refrescar(cambio_cara=True))
         f1.addWidget(self.cmb_cara)
         f1.addWidget(QLabel("Herraje:"))
+        self.cmb_marca = QComboBox()
+        self.cmb_marca.setToolTip("Mostrar sólo los herrajes de una marca")
+        self.cmb_marca.currentIndexChanged.connect(lambda *_: self._llenar_refs())
+        f1.addWidget(self.cmb_marca)
         self.cmb_ref = QComboBox()
         self.cmb_ref.setMinimumContentsLength(14)
         self.cmb_ref.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)

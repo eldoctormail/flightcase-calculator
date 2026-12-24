@@ -15,6 +15,7 @@ from typing import Dict, Optional, Tuple
 
 from .geometria import (Malla3D, Opciones3D, Rotulo, _bisagra, _cierre_mariposa, _Constructor, _ejes_rotulo,
                         _gancho_cierre, _interior_3d, _manija_embutida, _manija_superficie, _mul,
+                        _de_reglas, _esquinero_modelo, _lugar_cierre, _modelo_en_cara,
                         _rect_redondeado, _remache, _rueda, _sum, _COLOR_INTERIOR)
 from .malla import ComponentLayer, Point3D
 from .modelo import ResultadoTaller
@@ -58,6 +59,8 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
     def color(paso: int, c: str) -> str:
         return k.color(paso, c)
 
+    art_man = _de_reglas(geo, "manija")
+
     # ---- paneles ----
     for col in geo["colocaciones"]:
         p = paneles[col["id"]]
@@ -94,9 +97,17 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
                                          for a, b in _rect_redondeado(x0, y0, x1, y1, c.radio)]))
             sol.agujeros.append(k.calados[-1][1])
             if c.tipo == "manija" and k.visible(F_MANIJAS):
+                if art_man is not None:
+                    _modelo_en_cara(k, art_man, _sum(o, _mul(u, c.cx), _mul(vv, c.cy)), u, vv, fuera,
+                                    color(F_MANIJAS, "herraje"), (c.ancho, c.alto))
+                    continue
                 _manija_embutida(k, o, u, vv, n, x0, y0, x1, y1, color(F_MANIJAS, "herraje"))
         for m in marcas.get(p.id, []):
             if m.tipo == "manija_sup" and k.visible(F_MANIJAS):
+                if art_man is not None:
+                    _modelo_en_cara(k, art_man, _sum(o, _mul(u, m.x), _mul(vv, m.y)), u, vv, fuera,
+                                    color(F_MANIJAS, "herraje"), (m.ancho, m.alto))
+                    continue
                 _manija_superficie(k, o, u, vv, n, m.x, m.y, m.ancho, color(F_MANIJAS, "herraje"))
     k.giro = None
 
@@ -137,6 +148,8 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
             a, b, c = q["a"], q["b"], q["c"]
             o = _sum(q["o"], d, _mul(_sum(a, b, c), ex * 2.4 + e_ar))
             col = color(F_ESQ, "herraje")
+            if _esquinero_modelo(k, geo, geo.get("ref_esquinero") or "", o, a, b, c, col):
+                continue
             k.caja(_sum(o, _mul(b, -p_), _mul(c, -p_)), a, b, c, e, p_, p_, col, ComponentLayer.BASE_ALU, "Esquinero")
             k.caja(_sum(o, _mul(a, -p_), _mul(c, -p_)), a, b, c, p_, e, p_, col, ComponentLayer.BASE_ALU, "Esquinero")
             k.caja(_sum(o, _mul(a, -p_), _mul(b, -p_)), a, b, c, p_, p_, e, col, ComponentLayer.BASE_ALU, "Esquinero")
@@ -146,10 +159,24 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
     # ---- cierres, ganchos y bisagras ----
     if k.visible(F_CIERRES):
         s_ = geo["cierre_saliente"]
+        artes = {"cierre": _de_reglas(geo, "cierre"), "bisagra": _de_reglas(geo, "bisagra")}
         for h in geo["herrajes"]:
             d = poner(h["mueve"])
             o = _sum(h["o"], d)
             col = color(F_CIERRES, "cierre")
+            art = artes["bisagra" if h["tipo"] == "bisagra" else "cierre"]
+            if art is not None:
+                # el modelo es la pieza entera: va con la mitad del cuerpo, en su calado o en la junta
+                if h["tipo"] != "gancho" and h["d"] > 0:
+                    y0, y1 = h["ys"]
+                    yj = y0 + 35 if h["tipo"] == "bisagra" else y0 + 35 * (y1 - y0) / 53
+                    dy, saliente = _lugar_cierre(geo, h["tipo"], s_)
+                    if dy > 0:
+                        dy -= geo["cierre_m_sup"]
+                    _modelo_en_cara(k, art, _sum(o, _mul(h["u"], h["x"]), _mul(h["v"], yj + dy),
+                                                 _mul(h["n"], -saliente)),
+                                    h["u"], h["v"], _mul(h["n"], -1), col)
+                continue
             if h["tipo"] == "cierre":
                 _cierre_mariposa(k, o, h["u"], h["v"], h["n"], h["x"], h["ys"], s_, col)
             elif h["tipo"] == "gancho":
@@ -163,7 +190,12 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
         for r in geo["ruedas_abajo"]:
             _rueda(k, geo, r["o"], r["u"], r["v"], (0.0, 0.0, -1.0), r["x"], r["y"], r["freno"], ex,
                    "freno" if r["freno"] else "giratoria")
+        art_pie = _de_reglas(geo, "pie")
         for c in geo["pies_abajo"]:
+            if art_pie is not None:
+                _modelo_en_cara(k, art_pie, (c[0], c[1], c[2] - ex * 2.2), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+                                (0.0, 0.0, -1.0), color(F_RUEDAS, "rueda"))
+                continue
             k.cilindro((c[0], c[1], c[2] - ex * 2.2 - geo["pie_h"] / 2), (0, 0, 1), (1, 0, 0), (0, 1, 0),
                        geo["pie_d"] / 2, geo["pie_h"], color(F_RUEDAS, "rueda"), ComponentLayer.BASE_ALU, "Pie")
 
@@ -180,7 +212,7 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
     caja = (Point3D(min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)),
             Point3D(max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
     return Malla3D(faces=k.caras, segments=k.segmentos, bounding_box=caja, rotulos=k.rotulos, calados=k.calados,
-                   solidos=k.solidos)
+                   solidos=k.solidos, modelos=k.modelos)
 
 
 def _interior_inclinado(k: _Constructor, interior, marco: dict) -> None:
