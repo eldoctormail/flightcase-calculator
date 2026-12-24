@@ -107,6 +107,12 @@ def leer_proyecto(ruta: Union[str, Path]) -> Dict[str, Any]:
     return leer_asignaciones(Path(ruta).read_text(encoding="utf-8"))
 
 
+def _decimal(v: float) -> str:
+    """Hasta 6 decimales, sin ceros de más (con 6 cifras en total, 1234.567 quedaba 1234.57)."""
+    t = f"{v:.6f}".rstrip("0").rstrip(".")
+    return t if t not in ("0", "-0") else f"{v:.6g}"
+
+
 def literal(valor: Any) -> str:
     """Escribe un valor de Python como literal de OpenSCAD."""
     if isinstance(valor, bool):
@@ -114,7 +120,7 @@ def literal(valor: Any) -> str:
     if isinstance(valor, (int, float)):
         if isinstance(valor, float) and valor.is_integer():
             valor = int(valor)
-        return repr(valor) if isinstance(valor, int) else f"{valor:.6g}"
+        return repr(valor) if isinstance(valor, int) else _decimal(valor)
     if isinstance(valor, str):
         return json.dumps(valor, ensure_ascii=False)
     if isinstance(valor, (list, tuple)):

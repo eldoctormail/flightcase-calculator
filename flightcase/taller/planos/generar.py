@@ -72,6 +72,9 @@ def leer_datos(exe, scad):
     return d
 
 
+BARRA_EN_TEXTO = "\u00a6"    # una | dentro de un nombre viaja como ¦ para no cortar el campo
+
+
 def parsear_datos(lineas):
     """Convierte las líneas @@TIPO|... del modo "datos" en el diccionario d."""
     d = {"info": {}, "extras": [], "panelmat": {}, "bandejas": {}, "paneles": OrderedDict(), "calados": defaultdict(list),
@@ -79,8 +82,10 @@ def parsear_datos(lineas):
     for ln in lineas:
         if "@@" not in ln:
             continue
-        cuerpo = ln.split("@@", 1)[1].rstrip('"')
-        c = cuerpo.split("|")
+        antes, cuerpo = ln.split("@@", 1)
+        if antes.endswith('"'):         # ECHO: "@@..." de OpenSCAD (las líneas de la app van sin comillas)
+            cuerpo = cuerpo.rstrip('"')
+        c = [q.replace(BARRA_EN_TEXTO, "|") for q in cuerpo.split("|")]
         tipo, resto = c[0], c[1:]
         if tipo == "INFO":
             d["info"][resto[0]] = resto[1:] if len(resto) > 2 else resto[1]
@@ -133,8 +138,27 @@ def parsear_datos(lineas):
 # ----------------------------------------------------------------------
 def agrupar_piezas(d):
     """Agrupa paneles iguales. Un panel que coincide con otro dado vuelta o girado
-    180° (izquierdo/derecho, tapa de un lado y del otro) es la misma pieza."""
-    grupos = OrderedDict()
+    180° (izquierdo/derecho, tapa de un lado y del otro) es la misma pieza, siempre que
+    también coincidan los agujeros de remaches y tornillos y los dibujos (d["perforaciones"]
+    y d["manuales"], que agrega la app): se corta con un solo DXF."""
+    grupos = OrderedDict()          # firma -> [grupo, ...] (iguales salvo los agujeros)
+    TOL = 0.6                       # mm entre agujeros que se toman como el mismo
+
+    def agujeros(p, pid, fx, fy):
+        return [(capa, p["w"] - x if fx else x, p["h"] - y if fy else y, dm)
+                for capa, x, y, dm in d.get("perforaciones", {}).get(pid, [])]
+
+    def mismos(a, b):
+        if len(a) != len(b):
+            return False
+        quedan = list(b)
+        for capa, x, y, dm in a:
+            i = next((k for k, q in enumerate(quedan) if q[0] == capa and abs(q[1] - x) <= TOL
+                      and abs(q[2] - y) <= TOL and abs(q[3] - dm) < 0.05), None)
+            if i is None:
+                return False
+            quedan.pop(i)
+        return True
 
     def firma(p, pid, fx, fy):
         w, h = p["w"], p["h"]
@@ -142,27 +166,34 @@ def agrupar_piezas(d):
         Y = (lambda y: round(h - y if fy else y, 2))
         return (round(w, 2), round(h, 2),
                 tuple(sorted((X(x), Y(y)) for x, y in p.get("contorno") or ())),
-                tuple(sorted((c["tipo"], X(c["cx"]), Y(c["cy"]), c["w"], c["h"])
+                tuple(sorted((c["tipo"], X(c["cx"]), Y(c["cy"]), c["w"], c["h"], round(c.get("r") or 0, 2),
+                              c.get("capa") or "", tuple(tuple(sorted((X(q[0]), Y(q[1])) for q in pts))
+                                                         for pts in c.get("puntos") or ()))
                              for c in d["calados"].get(pid, []))),
-                tuple(sorted((m["tipo"], X(m["x"]), Y(m["y"]))
-                             for m in d["marcas"].get(pid, []))))
+                tuple(sorted((m["tipo"], X(m["x"]), Y(m["y"]), round(m.get("w") or 0, 2), round(m.get("h") or 0, 2))
+                             for m in d["marcas"].get(pid, []))),
+                tuple(sorted((hm.get("modo") or "", tuple(tuple((X(q[0]), Y(q[1])) for q in ln) for ln in hm["lineas"]))
+                             for hm in d.get("manuales", {}).get(pid, []) if hm.get("lineas"))))
 
+    orden = []
     for pid, p in d["paneles"].items():
         mat = d["panelmat"].get(pid)
-        variantes = [firma(p, pid, fx, fy) + ((mat["material"], mat["esp"]) if mat else ())
+        variantes = [(firma(p, pid, fx, fy) + ((mat["material"], mat["esp"]) if mat else ()), agujeros(p, pid, fx, fy))
                      for fx in (False, True) for fy in (False, True)]
-        existente = next((v for v in variantes if v in grupos), None)
-        if existente is None:
-            grupos[variantes[0]] = dict(ids=[], panel=p, calados=d["calados"].get(pid, []),
-                                        marcas=d["marcas"].get(pid, []), espejo=False)
+        grupo, firma_grupo = next(((g, v) for v, ag in variantes for g in grupos.get(v, ())
+                                   if mismos(ag, g["agujeros"])), (None, None))
+        if grupo is None:
+            grupo = dict(ids=[], panel=p, calados=d["calados"].get(pid, []), marcas=d["marcas"].get(pid, []),
+                         espejo=False, agujeros=variantes[0][1])
             if mat:
-                grupos[variantes[0]].update(material=mat["material"], esp=mat["esp"])
-            existente = variantes[0]
-        elif existente != variantes[0]:
-            grupos[existente]["espejo"] = True
-        grupos[existente]["ids"].append(pid)
+                grupo.update(material=mat["material"], esp=mat["esp"])
+            grupos.setdefault(variantes[0][0], []).append(grupo)
+            orden.append(grupo)
+        elif firma_grupo != variantes[0][0]:
+            grupo["espejo"] = True
+        grupo["ids"].append(pid)
     piezas = []
-    for i, g in enumerate(grupos.values(), 1):
+    for i, g in enumerate(orden, 1):
         nombres = [d["paneles"][x]["nombre"] for x in g["ids"]]
         g.update(num=i, cant=len(g["ids"]), nombre=" / ".join(nombres),
                  w=g["panel"]["w"], h=g["panel"]["h"])

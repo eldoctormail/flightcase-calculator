@@ -20,7 +20,7 @@ cambia el espesor de la pieza.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List
 
 GRUPOS = {"cuerpo": "Todo el cuerpo", "tapa": "Toda la tapa", "tapa2": "Toda la segunda tapa"}
 EXCLUIDOS_PREFIJO = ("base_ruedas", "bandeja")      # tienen su propio material
@@ -188,10 +188,6 @@ def ajustar(paneles, colocaciones: List[dict], calados, marcas, esp_de, t: float
     return desplaz
 
 
-def nombre_clave(clave: str, nombres: Dict[str, str]) -> str:
-    return GRUPOS.get(clave) or nombres.get(clave, clave)
-
-
 def lista_avisos(asignados: Dict[str, MaterialPanel], paneles, t: float, hib: bool, cat,
                  refs_perfil: List[str], general: MaterialPanel) -> List[str]:
     """Un aviso por espesor distinto (no uno por panel)."""
@@ -227,5 +223,3 @@ def opciones_panel(paneles) -> List[tuple]:
     return grupos + [(p.id, p.nombre) for p in paneles if not p.id.startswith(EXCLUIDOS_PREFIJO)]
 
 
-def sin_otro(asignados: Optional[Dict[str, MaterialPanel]]) -> bool:
-    return not asignados

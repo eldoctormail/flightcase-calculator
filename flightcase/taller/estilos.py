@@ -26,6 +26,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..archivos import escribir_json, leer_json
 from ..paths import bundled_resource, user_resource
 
 ARCHIVO_PROPIOS = "taller_estilos_propios.json"
@@ -72,13 +73,7 @@ def estilos_incluidos() -> List[Estilo]:
 
 
 def estilos_propios() -> List[Estilo]:
-    ruta = user_resource(ARCHIVO_PROPIOS)
-    if not ruta.is_file():
-        return []
-    try:
-        filas = json.loads(ruta.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    filas = leer_json(user_resource(ARCHIVO_PROPIOS), list) or []
     return [Estilo(f["id"], f["nombre"], f.get("descripcion", ""), dict(f.get("params", {})), True)
             for f in filas if isinstance(f, dict) and "id" in f and "nombre" in f]
 
@@ -176,13 +171,32 @@ def _a_id(nombre: str) -> str:
     return "propio_" + (limpio or "estilo")
 
 
+def con_nombre(nombre: str) -> Optional[Estilo]:
+    """El estilo propio que ya tiene ese nombre (sin distinguir mayúsculas)."""
+    n = nombre.strip().lower()
+    return next((e for e in estilos_propios() if e.nombre.strip().lower() == n), None)
+
+
+def _id_para(nombre: str, propios: List[Estilo]) -> str:
+    """El id del que ya se llama así o uno libre: «Rack 1» y «rack-1» son dos estilos."""
+    mismo = next((e for e in propios if e.nombre.strip().lower() == nombre.strip().lower()), None)
+    if mismo:
+        return mismo.id
+    usados, base, n = {e.id for e in propios}, _a_id(nombre), 2
+    id_ = base
+    while id_ in usados:
+        id_, n = f"{base}_{n}", n + 1
+    return id_
+
+
 def guardar_propio(nombre: str, params: Dict[str, Any], defectos: Dict[str, Any],
                    descripcion: str = "") -> Estilo:
     """Guarda (o reemplaza, si ya hay uno con ese nombre) un estilo con lo que difiere de los valores por defecto."""
     valores = {k: v for k, v in params.items()
                if k in defectos and k not in NO_GUARDAR and not k.startswith("_") and v != defectos[k]}
-    estilo = Estilo(_a_id(nombre), nombre.strip(), descripcion or "Estilo guardado por vos.", valores, True)
-    filas = [e for e in estilos_propios() if e.id != estilo.id]
+    propios = estilos_propios()
+    estilo = Estilo(_id_para(nombre, propios), nombre.strip(), descripcion or "Estilo guardado por vos.", valores, True)
+    filas = [e for e in propios if e.id != estilo.id]
     filas.append(estilo)
     _escribir_propios(filas)
     return estilo
@@ -198,10 +212,8 @@ def borrar_propio(id_estilo: str) -> bool:
 
 
 def _escribir_propios(filas: List[Estilo]) -> None:
-    ruta = user_resource(ARCHIVO_PROPIOS)
-    ruta.parent.mkdir(parents=True, exist_ok=True)
     datos = [{"id": e.id, "nombre": e.nombre, "descripcion": e.descripcion, "params": e.params} for e in filas]
-    ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+    escribir_json(user_resource(ARCHIVO_PROPIOS), datos)
 
 
 def buscar(id_estilo: str) -> Optional[Estilo]:

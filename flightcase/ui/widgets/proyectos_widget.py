@@ -404,6 +404,11 @@ class ProyectosDialog(QDialog):
                 return False
         from PySide6.QtCore import QFile
         if not QFile.moveToTrash(ruta):
+            if confirmar and QMessageBox.question(
+                    self, "Borrar case", f"No se pudo mandar «{nombre}» a la papelera.\n¿Borrarlo para siempre?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return False
             try:
                 os.remove(ruta)
             except OSError as e:

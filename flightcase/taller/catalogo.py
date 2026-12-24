@@ -24,6 +24,7 @@ import json
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from ..archivos import escribir_json, leer_json
 from ..paths import bundled_resource, user_resource
 
 ARCHIVO = "catalogo_propio.json"
@@ -226,14 +227,8 @@ def _limpia(f: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def cargar_propio() -> Tuple[List[Dict[str, Any]], List[str]]:
     """(artículos propios, refs incluidas ocultas) guardados por el usuario."""
-    ruta = user_resource(ARCHIVO)
-    if not ruta.is_file():
-        return [], []
-    try:
-        d = json.loads(ruta.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return [], []
-    if not isinstance(d, dict):
+    d = leer_json(user_resource(ARCHIVO), dict)
+    if d is None:
         return [], []
     arts = [f for f in (_limpia(x) for x in d.get("articulos") or []) if f]
     ocultos = [str(r) for r in d.get("ocultos") or [] if str(r).strip()]
@@ -313,10 +308,7 @@ def diferencias(filas: Iterable[Dict[str, Any]],
 def guardar(filas: Iterable[Dict[str, Any]]) -> None:
     """Guarda el catálogo completo (sólo lo que difiere del incluido)."""
     propios, ocultos = diferencias(filas)
-    ruta = user_resource(ARCHIVO)
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    ruta.write_text(json.dumps({"articulos": propios, "ocultos": ocultos}, ensure_ascii=False, indent=1) + "\n",
-                    encoding="utf-8")
+    escribir_json(user_resource(ARCHIVO), {"articulos": propios, "ocultos": ocultos})
     _cache["firma"] = None
 
 
@@ -361,6 +353,15 @@ def original(ref: str) -> Optional[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Valores de las medidas (texto <-> dato)
 # ---------------------------------------------------------------------------
+
+_MILES = re.compile(r"[1-9]\d{0,2}(\.\d{3})+(,\d+)?")
+
+
+def _miles(partes: List[str]) -> bool:
+    """2.440 es dos mil cuatrocientos cuarenta (nadie escribe el cero final de 2,44). 3.175 solo queda
+    como 3,175; en un par alcanza con que una de las medidas no deje dudas (1.525 x 3.050)."""
+    return all(_MILES.fullmatch(p.strip()) for p in partes) and any(p.strip().endswith("0") or "," in p for p in partes)
+
 
 def _num(t: str) -> float:
     v = float(t.strip().replace(",", "."))
@@ -414,17 +415,21 @@ def valor_texto(t: str, tipo: Any = None) -> Any:
     if tipo == "par" and len(partes) == 1 and s_.count(",") == 1:     # «100,85» en una lista
         partes = s_.split(",")
     if tipo == "par" or len(partes) > 1:
+        if _miles(partes):
+            partes = [p.replace(".", "") for p in partes]
+        if tipo == "num":
+            raise ValueError(f"«{t}» no es un solo número")
         try:
             nums = [_num(p) for p in partes]
         except ValueError:
-            if tipo in ("par", "num"):
+            if tipo == "par":
                 raise ValueError(f"«{t}» no son dos medidas (escribí por ejemplo 100 x 85)")
             return t
         if tipo == "par" and len(nums) != 2:
             raise ValueError(f"«{t}» no son dos medidas (escribí por ejemplo 100 x 85)")
         return nums
     try:
-        return _num(t)
+        return _num(t.replace(".", "") if _miles([t]) else t)
     except ValueError:
         if tipo == "num":
             raise ValueError(f"«{t}» no es un número")

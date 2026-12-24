@@ -163,10 +163,6 @@ class Cara:
                 return p
         return None
 
-    def gira_panel(self, p: PanelCara) -> bool:
-        """True si el ancho del panel corre a lo alto de la cara (no pasa con los paneles del case)."""
-        return abs(_punto(p.u, self.U)) < 0.5
-
 
 def _cuarto(ejes: Sequence[Vec], vertical: bool) -> int:
     """Giro de la vista para que la cara se vea derecha: arriba del dibujo = arriba del mundo

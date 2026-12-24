@@ -30,7 +30,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from .modelo import ResultadoTaller
+from .modelo import ResultadoTaller, tornillos_marco
 
 CAPA_REMACHES = "PERFORACIONES"
 CAPA_TORNILLOS = "TORNILLOS"
@@ -595,17 +595,13 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
         for tr in base.get("marco") or []:
             x0, x1, y0, y1 = tr["x0"], tr["x1"], tr["y0"], tr["y1"]
             if tr["borde"] in ("y0", "y1"):
-                L = x1 - x0
                 yy = (y0 + y1) / 2
-                n = math.floor(L / 150) + 2
-                for i in range(n):
-                    agregar("base_ruedas", x0 + 20 + (L - 40) * i / (n - 1), yy, "marco", TORNILLO_D, CAPA_TORNILLOS)
+                for t in tornillos_marco(x1 - x0):
+                    agregar("base_ruedas", x0 + t, yy, "marco", TORNILLO_D, CAPA_TORNILLOS)
             else:
-                L = y1 - y0
                 xx = (x0 + x1) / 2
-                n = math.floor(L / 150) + 2
-                for i in range(n):
-                    agregar("base_ruedas", xx, y0 + 20 + (L - 40) * i / (n - 1), "marco", TORNILLO_D, CAPA_TORNILLOS)
+                for t in tornillos_marco(y1 - y0):
+                    agregar("base_ruedas", xx, y0 + t, "marco", TORNILLO_D, CAPA_TORNILLOS)
 
     # --- 5) limpiar: perfiles tapados por herrajes, fuera del panel, dentro de calados, repetidos ---
     pasantes: Dict[str, List[Tuple[float, float, float, float]]] = {}

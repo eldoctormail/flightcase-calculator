@@ -26,18 +26,28 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-FUNCIONES: Dict[str, Callable[..., float]] = {
-    "min": min, "max": max, "round": round, "ceil": math.ceil, "floor": math.floor, "abs": abs, "sqrt": math.sqrt,
-}
-_BIN = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
-        ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
-_CMP = {ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
-        ast.Eq: operator.eq, ast.NotEq: operator.ne}
-NOMBRE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+MAXIMO = 1e12           # más que esto no es una medida: es un error de tipeo
 
 
 class ErrorFormula(ValueError):
     pass
+
+
+def _potencia(a: Any, b: Any) -> Any:
+    """a ** b, sin ponerse a calcular números de millones de cifras (9^9^9 dejaba la ventana colgada)."""
+    if a and abs(a) != 1 and abs(b * math.log10(abs(a))) > 300:
+        raise ErrorFormula("da un número demasiado grande")
+    return a ** b
+
+
+FUNCIONES: Dict[str, Callable[..., float]] = {
+    "min": min, "max": max, "round": round, "ceil": math.ceil, "floor": math.floor, "abs": abs, "sqrt": math.sqrt,
+}
+_BIN = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: _potencia}
+_CMP = {ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
+        ast.Eq: operator.eq, ast.NotEq: operator.ne}
+NOMBRE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 @dataclass
@@ -48,15 +58,56 @@ class ResultadoFormulas:
     avisos: List[str] = field(default_factory=list)
 
 
+def _comas(texto: str) -> str:
+    """Las comas pegadas entre dos números: decimales (2,5) o separación de datos (min(600,800)).
+
+    - Al lado de un número que ya tiene punto (round(612.4,0)) separa.
+    - Dentro de min() o max() separa si ninguna otra coma lo hace: con un solo dato no tendría
+      sentido. Si hay otras comas y todas van sin espacio (min(ancho,2,5)), no se puede saber.
+    - En los demás casos es decimal."""
+    pila: List[Dict[str, Any]] = []         # paréntesis abiertos: función y sus comas
+    abiertos: List[Dict[str, Any]] = []
+    for i, ch in enumerate(texto):
+        if ch in "([":
+            m = re.search(r"([A-Za-z_]\w*)\s*$", texto[:i])
+            pila.append(dict(fn=m.group(1) if m and ch == "(" else "", pegadas=[], otras=[]))
+            abiertos.append(pila[-1])
+        elif ch in ")]" and pila:
+            pila.pop()
+        elif ch == ",":
+            numero = re.search(r"(?<![\w.])[\d.]*\d$", texto[:i])      # rack_2 es un nombre, no un número
+            pegada = numero is not None and texto[i + 1:i + 2].isdigit()
+            if not pila:
+                pila.append(dict(fn="", pegadas=[], otras=[]))
+                abiertos.append(pila[-1])
+            if pegada:
+                izq = numero.group()
+                der = re.match(r"[\d.]+", texto[i + 1:]).group()
+                pila[-1]["otras" if "." in izq or "." in der else "pegadas"].append(i)
+            else:
+                pila[-1]["otras"].append(i)
+    decimales = set()
+    for g in abiertos:
+        if g["fn"] in ("min", "max") and g["pegadas"]:
+            if not g["otras"]:
+                continue
+            if not any(texto[i + 1:i + 2].isspace() for i in g["otras"]):
+                raise ErrorFormula("no se sabe si la coma es decimal o separa dos datos: "
+                                   "dejá un espacio después de cada coma que separa")
+        decimales.update(g["pegadas"])
+    return "".join("." if i in decimales else ch for i, ch in enumerate(texto))
+
+
 def _normalizar(texto: str) -> str:
     """Admite coma decimal (2,5) y ^ como potencia."""
-    t = re.sub(r"(?<=\d),(?=\d)", ".", str(texto))
-    return t.replace("^", "**")
+    return _comas(str(texto)).replace("^", "**")
 
 
 def _arbol(texto: str) -> ast.AST:
     try:
         return ast.parse(_normalizar(texto), mode="eval").body
+    except ErrorFormula:
+        raise
     except SyntaxError as e:
         raise ErrorFormula(f"está mal escrita ({e.msg})") from None
 
@@ -86,11 +137,20 @@ def evaluar(nodo: ast.AST, valores: Dict[str, Any]) -> Any:
             if isinstance(a, list) or isinstance(b, list):
                 raise ErrorFormula("no se puede hacer cuentas con una lista: usá [0], [1]...")
             try:
-                return _BIN[type(n.op)](a, b)
+                v = _BIN[type(n.op)](a, b)
             except ZeroDivisionError:
                 raise ErrorFormula("divide por cero") from None
+            except OverflowError:
+                raise ErrorFormula("da un número demasiado grande") from None
+            if isinstance(v, complex):
+                raise ErrorFormula("no da un número real (raíz de un número negativo)")
+            if abs(v) > MAXIMO:
+                raise ErrorFormula("da un número demasiado grande")
+            return v
         if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.UAdd, ast.Not)):
             v = ev(n.operand)
+            if isinstance(v, list):
+                raise ErrorFormula("no se puede hacer cuentas con una lista: usá [0], [1]...")
             return (not v) if isinstance(n.op, ast.Not) else (-v if isinstance(n.op, ast.USub) else +v)
         if isinstance(n, ast.BoolOp):
             vals = [ev(x) for x in n.values]
@@ -99,6 +159,8 @@ def evaluar(nodo: ast.AST, valores: Dict[str, Any]) -> Any:
             izq = ev(n.left)
             for op, der_n in zip(n.ops, n.comparators):
                 der = ev(der_n)
+                if isinstance(izq, list) or isinstance(der, list):
+                    raise ErrorFormula("no se puede comparar una lista: usá [0], [1]...")
                 if not _CMP[type(op)](izq, der):
                     return False
                 izq = der
@@ -116,7 +178,7 @@ def evaluar(nodo: ast.AST, valores: Dict[str, Any]) -> Any:
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FUNCIONES and not n.keywords:
             try:
                 return FUNCIONES[n.func.id](*[ev(a) for a in n.args])
-            except (TypeError, ValueError) as e:
+            except (TypeError, ValueError, OverflowError) as e:
                 raise ErrorFormula(f"{n.func.id}(): {e}") from None
         raise ErrorFormula("usa algo que no se puede en una fórmula")
     return ev(nodo)
@@ -182,6 +244,8 @@ def aplicar(P: Dict[str, Any], defectos: Optional[Dict[str, Any]] = None,
                 continue
             if isinstance(v, bool):
                 v = int(v)
+            if isinstance(v, (int, float)) and abs(v) > MAXIMO:
+                v = math.inf
             if not isinstance(v, (int, float)) or (isinstance(v, float) and not math.isfinite(v)):
                 R.avisos.append(f"Fórmula de «{nombre}» ({expr}): no da un número. No se aplica.")
                 hechas.add(nombre)

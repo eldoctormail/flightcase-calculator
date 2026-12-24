@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -23,7 +24,9 @@ from .planos import generar as gen
 # ---------------------------------------------------------------------------
 
 def _linea(tipo: str, *campos: Any) -> str:
-    return "@@" + "|".join([tipo] + [c if isinstance(c, str) else fmt(c) for c in campos])
+    def texto(c: Any) -> str:       # nombres con | o con un salto de línea: que no corten el campo
+        return " ".join(c.replace("|", gen.BARRA_EN_TEXTO).splitlines()) if isinstance(c, str) else fmt(c)
+    return "@@" + "|".join([tipo] + [texto(c) for c in campos])
 
 
 def lineas_datos(res: ResultadoTaller) -> List[str]:
@@ -373,7 +376,8 @@ def _renderizador(res: ResultadoTaller):
     return render
 
 
-def _exportar_espuma(res: ResultadoTaller, carpeta: str, paq: "PaqueteTaller") -> None:
+def _exportar_espuma(res: ResultadoTaller, carpeta: str, paq: "PaqueteTaller", capas: Dict[str, Any],
+                     cantidad: int = 1) -> None:
     """Un DXF por capa de cada bloque de espuma (calados en la capa 0, rebajes en REBAJE) y
     espuma.csv con el despiece."""
     interior = res.valores.get("interiores")
@@ -386,7 +390,7 @@ def _exportar_espuma(res: ResultadoTaller, carpeta: str, paq: "PaqueteTaller") -
             nombre = f"espuma{b}_capa{capa.indice}_{fmt(capa.esp)}mm.dxf"
             ruta = os.path.join(carpeta, "dxf", "espuma", nombre)
             with open(ruta, "w", encoding="utf-8", newline="\n") as f:
-                f.write(panel_dxf(capa.ancho, capa.alto, capa.calados))
+                f.write(aplicar_capas(panel_dxf(capa.ancho, capa.alto, capa.calados), capas))
             paq.archivos.append(ruta)
             pas = [c for c in capa.calados if c["tipo"] == "calado"]
             reb = [c for c in capa.calados if c["tipo"] == "rebaje"]
@@ -394,13 +398,51 @@ def _exportar_espuma(res: ResultadoTaller, carpeta: str, paq: "PaqueteTaller") -
                           ", ".join(f"{c['equipo']} {gen.num(c['w'])}x{gen.num(c['h'])}" for c in pas),
                           ", ".join(f"{c['equipo']} {gen.num(c['w'])}x{gen.num(c['h'])} prof. {gen.num(c['prof'])}"
                                     for c in reb),
-                          "espuma/" + nombre])
+                          "espuma/" + nombre] + ([cantidad] if cantidad > 1 else []))
     ruta = os.path.join(carpeta, "espuma.csv")
     with open(ruta, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";")
-        w.writerow(["Bloque", "Capa", "Ancho", "Alto", "Espesor", "Calados pasantes", "Rebajes", "Archivo"])
+        w.writerow(["Bloque", "Capa", "Ancho", "Alto", "Espesor", "Calados pasantes", "Rebajes", "Archivo"]
+                   + ([f"Total (x{cantidad})"] if cantidad > 1 else []))
         w.writerows(filas)
     paq.archivos.append(ruta)
+
+
+ANTERIORES = "anteriores"
+_DXF_PLACA = re.compile(r"placa_\d{2,}_.+\.dxf")
+SOLO_PLACAS = (("placas", _DXF_PLACA),)      # «Guardar DXF de las placas» de la pestaña Placas
+_DE_LA_APP = (          # archivos para cortar que escribe la app, por carpeta
+    ("dxf", re.compile(r"\d{2,}_\w+_x\d+\.dxf")),
+    (os.path.join("dxf", "espuma"), re.compile(r"espuma\d+_capa\d+_.+mm\.dxf")),
+    (os.path.join("dxf", "placas"), _DXF_PLACA),
+    ("", re.compile(r"espuma\.csv")),
+)
+
+
+def apartar_anteriores(carpeta: str, nuevos: List[str], donde=_DE_LA_APP) -> int:
+    """Lo que quedó en la carpeta de una exportación anterior y ésta no volvió a escribir pasa a
+    «anteriores»: así no se corta una pieza vieja. Sólo mira nombres que pone la app; no borra nada."""
+    def clave(r: str) -> str:
+        return os.path.normcase(os.path.abspath(r))
+    de_ahora = {clave(r) for r in nuevos}
+    n = 0
+    for sub, patron in donde:
+        origen = os.path.join(carpeta, sub) if sub else carpeta
+        if not os.path.isdir(origen):
+            continue
+        for nombre in sorted(os.listdir(origen)):
+            ruta = os.path.join(origen, nombre)
+            if not patron.fullmatch(nombre) or not os.path.isfile(ruta) or clave(ruta) in de_ahora:
+                continue
+            destino = os.path.join(carpeta, ANTERIORES, sub)
+            os.makedirs(destino, exist_ok=True)
+            final, k = os.path.join(destino, nombre), 2
+            while os.path.exists(final):
+                base, ext = os.path.splitext(nombre)
+                final, k = os.path.join(destino, f"{base} ({k}){ext}"), k + 1
+            os.replace(ruta, final)
+            n += 1
+    return n
 
 
 def exportar(res: ResultadoTaller, carpeta: str, rotar: bool = True, pdf: bool = True,
@@ -449,7 +491,7 @@ def exportar(res: ResultadoTaller, carpeta: str, rotar: bool = True, pdf: bool =
                            w=e["w"], h=e["h"], calados=cal, marcas=[], dxf=nombre, extra=True,
                            material=e["material"], esp=e["esp"], forro=es_forro))
 
-    _exportar_espuma(res, carpeta, paq)
+    _exportar_espuma(res, carpeta, paq, capas, N)
 
     # Placas por material (optimizadas) y barras de perfil
     from . import placas as P
@@ -538,6 +580,10 @@ def exportar(res: ResultadoTaller, carpeta: str, rotar: bool = True, pdf: bool =
             from .planos import instructivo as ins
             ins.generar_instructivo(ruta, d, piezas, laminas, render_png, pasos)
             paq.archivos.append(ruta)
+    n = apartar_anteriores(carpeta, paq.archivos)
+    if n:
+        paq.avisos.append(f"{n} archivo{'s' if n > 1 else ''} de una exportación anterior que ya no "
+                          f"corresponde{'n' if n > 1 else ''} a este case qued{'aron' if n > 1 else 'ó'} en la carpeta «{ANTERIORES}».")
     return paq
 
 
