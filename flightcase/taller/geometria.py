@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import calado_partido
+from .catalogo import ACABADOS
 from .malla import ComponentLayer, PolygonFace3D, Point3D, Segment3D, WireframeMesh3D
 from .modelo import ResultadoTaller
 
@@ -36,6 +37,8 @@ COLORES: Dict[str, str] = {
     "aluminio": "#c0c0c0",    # Silver: ángulos de arista
     "herraje": "#696969",     # DimGray: esquineros, manijas
     "cierre": "#dcdcdc",      # Gainsboro: cierres y bisagras
+    "zinc": "#d3d7dc",        # herrajes con acabado zincado
+    "negro": "#4a4a4c",       # herrajes con acabado negro
     "rueda": "#222222",
     "rueda_placa": "#444444",
     "rueda_horq": "#777777",
@@ -458,6 +461,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
     man_panel: Dict[str, list] = {}
     en_mitades: Dict[str, list] = {}
     man_ids = set()
+    datos_man: Dict[int, dict] = {}        # medidas del artículo de cada calado o marca puesto a mano
     con_modelo: set = set()
     if manuales is not None:
         for c in manuales.colocados:
@@ -468,12 +472,18 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                     if q.borde:
                         en_mitades.setdefault(q.panel, []).append((c, q))
         man_ids = {id(x) for x in manuales.calados + manuales.marcas}
+        datos_man = {id(x): c.datos for c in manuales.colocados for x in c.calados + c.marcas}
         # lo que dibuja el modelo STEP de un herraje no se dibuja además simplificado
         con_modelo = {id(x) for c in manuales.colocados if c.modelo and c.panel for x in c.calados + c.marcas}
     res_man = op.resaltar_manuales
 
     def col_m(obj, paso: int, color: str) -> str:
         return "resalte" if (res_man and id(obj) in man_ids) else k.color(paso, color)
+
+    def tono_de(obj, uso: str) -> str:      # el acabado de su artículo, si está puesto a mano
+        if id(obj) in datos_man:
+            return tono(datos_man[id(obj)], "cierre" if uso == "cierre" else "herraje")
+        return _tono(geo, uso)
 
     colores_pz = geo.get("colores_paneles") or {}
     cub_ids = {"cuerpo_trasera", "acceso_izq", "acceso_der"} if geo["cubierta"] else set()
@@ -526,13 +536,14 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             centro_c = _sum(o, _mul(u, c.cx), _mul(vv, c.cy))
             propio = id(c) in man_ids       # los puestos a mano llevan el modelo de su artículo
             if c.borde and k.visible(P_CIERRES) and id(c) not in con_modelo and (propio or _de_reglas(geo, "cierre") is None):
-                _cazoleta_partida(k, geo, o, u, vv, n, c, grupo.startswith("tapa"), col_m(c, P_CIERRES, "cierre"), s_p)
+                _cazoleta_partida(k, geo, o, u, vv, n, c, grupo.startswith("tapa"),
+                                  col_m(c, P_CIERRES, tono_de(c, "cierre")), s_p)
             uso_c = {"encastre": "plato", "cazoleta": "cazoleta", "manija": "manija"}.get(c.tipo.split(" ")[0])
             paso_c = P_MANIJAS if uso_c == "manija" else P_RUEDAS
             art = _de_reglas(geo, uso_c) if uso_c and not propio and k.visible(paso_c) else None
             if art is not None:
                 _modelo_en_cara(k, art, centro_c, u, vv, fuera,
-                                col_m(c, paso_c, "herraje" if uso_c == "manija" else "plato"), (c.ancho, c.alto))
+                                col_m(c, paso_c, _tono(geo, "manija") if uso_c == "manija" else "plato"), (c.ancho, c.alto))
                 continue
             if c.tipo.startswith("encastre") and k.visible(P_RUEDAS) and id(c) not in con_modelo:
                 # plato de apilado: reborde por fuera y cubeta metida en la tapa (encastre de flightcase.scad)
@@ -566,7 +577,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                     k.caja(_sum(o, _mul(u, a0), _mul(vv, b0)), u, vv, n, aw, bh, prof + 1.5, col_p,
                            ComponentLayer.BASE_ALU, "Cazoleta")
             if c.tipo in ("manija", "manija a mano") and k.visible(P_MANIJAS) and id(c) not in con_modelo:
-                _manija_embutida(k, o, u, vv, n, x0, y0, x1, y1, col_m(c, P_MANIJAS, "herraje"))
+                _manija_embutida(k, o, u, vv, n, x0, y0, x1, y1, col_m(c, P_MANIJAS, tono_de(c, "manija")))
         for m in marcas.get(p.id, []):
             if id(m) in con_modelo:
                 continue
@@ -577,46 +588,48 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             if art is not None and m.tipo == "manija_sup":
                 if k.visible(P_MANIJAS):
                     _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y)), u, vv, fuera,
-                                    k.color(P_MANIJAS, "herraje"), (m.ancho, m.alto))
+                                    k.color(P_MANIJAS, _tono(geo, "manija")), (m.ancho, m.alto))
             elif art is not None and m.tipo in ("cierre", "bisagra"):
                 # el modelo es la pieza entera: va una sola vez, con la mitad del cuerpo (salvo un cierre
                 # de dos mitades con el case abierto: cada una va en su panel)
                 muesca = calado_partido.de_marca(calados.get(p.id, []), m) if m.tipo == "cierre" else None
                 if muesca is not None and abierto:
                     if k.visible(P_CIERRES):
-                        _mitad_cierre(k, geo, art, o, u, vv, fuera, muesca, grupo, col_m(m, P_CIERRES, "cierre"), s_p)
+                        _mitad_cierre(k, geo, art, o, u, vv, fuera, muesca, grupo,
+                                      col_m(m, P_CIERRES, _tono(geo, "cierre")), s_p)
                 elif grupo == "cuerpo" and k.visible(P_CIERRES):
                     d = 1 if m.texto == "c1" else -1
                     dy, saliente = _lugar_cierre(geo, m.tipo, s_p, muesca)
                     _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y + d * dy), _mul(fuera, saliente)),
-                                    u, _mul(vv, d), fuera, col_m(m, P_CIERRES, "cierre"))
+                                    u, _mul(vv, d), fuera,
+                                    col_m(m, P_CIERRES, _tono(geo, "cierre") if m.tipo == "cierre" else "cierre"))
             elif art is not None and m.tipo == "cierre_acceso":
                 if m.panel in ("cuerpo_izq", "cuerpo_der") and k.visible(P_CIERRES):
                     d = 1 if m.texto == "+" else -1
                     junta = geo["cierre_m_alto"] - geo["cierre_m_sup"] + geo["j_acc"] / 2
                     _modelo_en_cara(k, art, _sum(o, _mul(u, m.x + d * junta), _mul(vv, m.y), _mul(fuera, s)), vv,
-                                    _mul(u, d), fuera, k.color(P_CIERRES, "cierre"))
+                                    _mul(u, d), fuera, k.color(P_CIERRES, _tono(geo, "cierre")))
             elif art is not None and m.tipo == "pie":
                 if (geo["horizontal"] or geo["frontal"]) and k.visible(P_RUEDAS):
                     _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y), _mul(fuera, ex * 2.2)), u, vv, fuera,
                                     k.color(P_RUEDAS, "herraje"))
             elif m.tipo == "manija_sup" and k.visible(P_MANIJAS):
-                _manija_superficie(k, o, u, vv, n, m.x, m.y, m.ancho, k.color(P_MANIJAS, "herraje"))
+                _manija_superficie(k, o, u, vv, n, m.x, m.y, m.ancho, k.color(P_MANIJAS, _tono(geo, "manija")))
             elif m.tipo == "cierre_acceso" and k.visible(P_CIERRES):
                 dx = 1 if m.texto == "+" else -1
                 lado = m.panel in ("cuerpo_izq", "cuerpo_der")
                 xs = (m.x - 35 * dx, m.x + 18 * dx) if lado else (m.x - 22 * dx, m.x + 14 * dx)
                 # el mismo cierre mariposa, acostado (cruza la junta de la tapa de acceso a lo ancho)
                 if lado:
-                    _cierre_mariposa(k, o, vv, u, n, m.y, xs, s, k.color(P_CIERRES, "cierre"))
+                    _cierre_mariposa(k, o, vv, u, n, m.y, xs, s, k.color(P_CIERRES, _tono(geo, "cierre")))
                 else:
-                    _gancho_cierre(k, o, vv, u, n, m.y, xs, s, k.color(P_CIERRES, "cierre"))
+                    _gancho_cierre(k, o, vv, u, n, m.y, xs, s, k.color(P_CIERRES, _tono(geo, "cierre")))
             elif m.tipo in ("cierre", "bisagra") and k.visible(P_CIERRES):
                 d = (1 if m.texto == "c1" else -1) if grupo == "cuerpo" else (-1 if grupo == "tapa" else 1)
                 a = 50 if m.tipo == "cierre" else 60
                 ys = ((m.y - 35 * d, m.y + (14 if m.tipo == "bisagra" else 18) * d) if grupo == "cuerpo"
                       else (m.y - 22 * d, m.y + 14 * d))
-                col_c = col_m(m, P_CIERRES, "cierre")
+                col_c = col_m(m, P_CIERRES, tono_de(m, "cierre") if m.tipo == "cierre" else "cierre")
                 muesca = calado_partido.de_marca(calados.get(p.id, []), m) if m.tipo == "cierre" else None
                 s_m = -8.0 if muesca is not None else s_p      # adentro de la cazoleta o sobre el perfil
                 if m.tipo == "bisagra":
@@ -636,7 +649,8 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             for hm_, c in en_mitades.get(p.id, []):
                 art = _de_reglas({"modelos": {"x": dict(datos=hm_.datos, nombre=hm_.nombre)}}, "x")
                 if art is not None:
-                    _mitad_cierre(k, geo, art, o, u, vv, fuera, c, grupo, "resalte" if res_man else "herraje", s_p, hm_.datos)
+                    _mitad_cierre(k, geo, art, o, u, vv, fuera, c, grupo, "resalte" if res_man else tono(hm_.datos, "herraje"),
+                                  s_p, hm_.datos)
             for hm_ in man_panel.get(p.id, []):
                 if any(hm_ is q for q, _c in en_mitades.get(p.id, [])):
                     continue
@@ -746,7 +760,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         e = 1.5
         # va por encima de los ángulos: corrido hacia afuera el espesor del perfil en las tres caras
         o = _sum(o, _mul(_sum(a, b, c), ex * 2.4 + e_ar))
-        col = k.color(P_ESQ, "herraje")
+        col = k.color(P_ESQ, _tono(geo, "esquinero:" + ref))
         if _esquinero_modelo(k, geo, ref, o, a, b, c, col):
             return
         k.caja(_sum(o, _mul(b, -p_), _mul(c, -p_)), a, b, c, e, p_, p_, col, ComponentLayer.BASE_ALU, "Esquinero")
@@ -794,7 +808,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         o = _sum(es["o"], (0, 0, desplaz.get(grupo, 0.0)))
         d_c, d_s = len(k.caras), len(k.solidos)
         esquinero(o, es["a"], es["b"], es["c"], es["pata"], es["ref"] or "")
-        k.marcar(d_c, d_s, es["id"], es["color"] if k.color(P_ESQ, "herraje") != "resalte" else "", ("herraje",))
+        k.marcar(d_c, d_s, es["id"], es["color"] if k.color(P_ESQ, "herraje") != "resalte" else "", ("herraje", "zinc", "negro"))
     k.giro = None
 
     # Juntas de las tapas de acceso laterales (juntas_acceso)
@@ -1234,6 +1248,17 @@ def _manija_superficie(k: _Constructor, o: Vec, u: Vec, v: Vec, n: Vec, x: float
     k.cilindro(P(x, y, 10), u, v, fuera, 7, ancho - 30, "rueda", ComponentLayer.BASE_ALU, "Manija", lados=14)
 
 
+def tono(datos: Optional[dict], defecto: str) -> str:
+    """Color de un herraje según su acabado (zincado o negro); `defecto` si el catálogo no lo dice."""
+    return ACABADOS.get(str((datos or {}).get("acabado") or ""), defecto)
+
+
+def _tono(geo: dict, uso: str) -> str:
+    """El color del herraje que ponen las reglas: "manija", "cierre" o "esquinero:REF"."""
+    datos = {"acabado": (geo.get("acabados") or {}).get(uso)}
+    return tono(datos, "cierre" if uso == "cierre" else "herraje")
+
+
 def _de_reglas(geo: dict, uso: str, rueda: bool = False):
     """(nombre, modelo, orientación, medidas) del modelo STEP de un herraje que ponen las reglas, o
     None si el artículo elegido no tiene (va simplificado)."""
@@ -1325,10 +1350,10 @@ def _herraje_manual(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec, 
     fuera = _mul(n, -1)
     P = lambda i, j, z: _sum(o, _mul(u, i), _mul(v, j), _mul(fuera, z))
     x0, y0 = h.px - h.pw / 2, h.py - h.ph / 2
-    col = resalte or "herraje"
+    col = resalte or tono(h.datos, "herraje")
     capa = ComponentLayer.BASE_ALU
     if getattr(h, "modelo", ""):
-        if _herraje_con_modelo(k, o, u, v, fuera, h, resalte or "herraje", capa,
+        if _herraje_con_modelo(k, o, u, v, fuera, h, col, capa,
                                saliente if any(c.borde for c in h.calados) else 0.0):
             return
     if h.forma == "rueda":

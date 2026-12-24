@@ -463,11 +463,13 @@ class _Armado:
         piano = cat.dato(P.get("ref_bisagra", ""), "largo", 0) > 0
         geo_base["ref_esquinero"] = P.get("ref_esquinero") or ""
         geo_base["cierre_datos"] = cat.fila(E.ref_cierre)["datos"] if cat.existe(E.ref_cierre) else {}
-        geo_base["modelos"] = _m3.de_las_reglas(cat, {
+        refs_reglas = {
             "cierre": E.ref_cierre, "manija": E.ref_manija, "bisagra": "" if piano else P.get("ref_bisagra") or "",
             "pie": P.get("ref_pie") or "", "rueda:giratoria": E.ref_rueda,
             "rueda:freno": E.ref_rueda_freno or E.ref_rueda, "esquinero:" + geo_base["ref_esquinero"]:
-            geo_base["ref_esquinero"]})
+            geo_base["ref_esquinero"]}
+        geo_base["modelos"] = _m3.de_las_reglas(cat, refs_reglas)
+        geo_base["acabados"] = _m3.acabados(cat, refs_reglas)
         self.A += _m3.problemas(geo_base["modelos"])
         geo_base.update(geo)
         mats = {}

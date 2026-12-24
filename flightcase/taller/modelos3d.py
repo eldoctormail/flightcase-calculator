@@ -465,6 +465,12 @@ def de_las_reglas(cat: Any, refs: Dict[str, str]) -> Dict[str, dict]:
     return out
 
 
+def acabados(cat: Any, refs: Dict[str, str]) -> Dict[str, str]:
+    """{uso: acabado} de los herrajes de las reglas que lo tienen en el catálogo (el color del dibujo)."""
+    filas = {uso: cat.fila(ref) for uso, ref in refs.items()}
+    return {uso: f["datos"]["acabado"] for uso, f in filas.items() if f and f["datos"].get("acabado")}
+
+
 def problemas(usos: Dict[str, dict]) -> List[str]:
     """Avisos de los modelos que no se pudieron leer (esos herrajes se dibujan simplificados)."""
     out: List[str] = []

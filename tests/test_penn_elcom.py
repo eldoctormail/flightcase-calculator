@@ -523,3 +523,19 @@ def test_el_cierre_tapa_el_perfil_en_todos_los_sistemas(tmp_path):
             y = {q: min(p.y for f in malla.faces if f.label.startswith(q) for p in f.vertices)
                  for q in (nombre, "Perfil de cierre")}
             assert y[nombre] <= y["Perfil de cierre"] - 2.5, (estilo, y)
+
+
+@pytest.mark.parametrize("estilo", [{}, {"forma": "slam"}])
+@pytest.mark.parametrize("ref,color", [("H1064Z", "zinc"), ("H1064K", "negro")])
+def test_la_terminacion_da_el_color(tmp_path, estilo, ref, color):
+    """La zincada y la negra comparten el modelo 3D, pero cada una se dibuja de su color."""
+    base = dict({"int_ancho": 700, "int_prof": 450, "int_alto_cuerpo": 350, "ref_manija": ref}, **estilo)
+    assert color in {f.color_group for f in malla_3d(calcular(base)).faces}     # simplificada
+    _cargar(tmp_path, H1064=MANIJA)
+    nombre = next(f["nombre"] for f in C.filas_actuales() if f["ref"] == ref)
+    m = malla_3d(calcular(base))
+    assert {f.color_group for f in m.faces if f.label == nombre} == {color}
+    if estilo:      # los tipos con otra forma no llevan herrajes a mano
+        return
+    a_mano = dict(base, ref_manija="", herrajes_manuales=[[ref, "frente", 350, 170, 0, 0]])
+    assert color in {f.color_group for f in malla_3d(calcular(a_mano)).faces}
