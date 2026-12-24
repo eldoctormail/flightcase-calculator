@@ -97,7 +97,8 @@ def parsear_datos(lineas):
                 d["paneles"][resto[0]]["contorno"] = [tuple(float(v) for v in q.split(";")) for q in resto[1:]]
         elif tipo == "CALADO":
             d["calados"][resto[0]].append(dict(tipo=resto[1], cx=float(resto[2]), cy=float(resto[3]),
-                                               w=float(resto[4]), h=float(resto[5]), r=float(resto[6])))
+                                               w=float(resto[4]), h=float(resto[5]), r=float(resto[6]),
+                                               **({"borde": resto[7]} if len(resto) > 7 else {})))
         elif tipo == "MARCA":
             d["marcas"][resto[0]].append(dict(tipo=resto[1], x=float(resto[2]), y=float(resto[3]),
                                               w=float(resto[4]), h=float(resto[5]), texto=resto[6]))
@@ -582,19 +583,27 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
                 ax.add_patch(patches.Circle((c["cx"], c["cy"]), c["w"] / 2, fc="white", ec=MANUAL, lw=0.9))
                 continue
             x0, y0 = c["cx"] - c["w"] / 2, c["cy"] - c["h"] / 2
-            ax.add_patch(patches.FancyBboxPatch(
-                (x0, y0), c["w"], c["h"], boxstyle=f"round,pad=0,rounding_size={c['r']}",
-                fc="#eeeeee" if c["tipo"] == "rebaje" else "white", ec="black", lw=1.0,
-                ls="--" if c["tipo"] == "rebaje" else "-", hatch="..." if c["tipo"] == "rebaje" else "///"))
+            if c.get("borde"):      # muesca abierta en el canto de la junta: el borde de la pieza la sigue
+                from ..calado_partido import puntos
+                pts = puntos(c["cx"], c["cy"], c["w"], c["h"], c["r"], c["borde"])
+                ax.add_patch(patches.Polygon(pts, closed=True, fc="white", ec="none", hatch="///", lw=0))
+                ax.plot([pts[0][0], pts[-1][0]], [pts[0][1], pts[-1][1]], color="white", lw=2.0)
+                ax.plot([q[0] for q in pts], [q[1] for q in pts], color="black", lw=1.2)
+            else:
+                ax.add_patch(patches.FancyBboxPatch(
+                    (x0, y0), c["w"], c["h"], boxstyle=f"round,pad=0,rounding_size={c['r']}",
+                    fc="#eeeeee" if c["tipo"] == "rebaje" else "white", ec="black", lw=1.0,
+                    ls="--" if c["tipo"] == "rebaje" else "-", hatch="..." if c["tipo"] == "rebaje" else "///"))
             rb = d["info"].get("rebaje", ["3"])
             ax.text(c["cx"], c["cy"], (f"REBAJE\n{fmt(c['w'])} x {fmt(c['h'])}\nprof. {fmt(float(rb[0]))}\ncara sup."
                                        if c["tipo"] == "rebaje" else
-                                       f"CALADO {c['tipo'].upper().replace(' A MANO', '')}\n{fmt(c['w'])} x {fmt(c['h'])}"
+                                       f"{'MUESCA' if c.get('borde') else 'CALADO'} {c['tipo'].upper().replace(' A MANO', '')}\n{fmt(c['w'])} x {fmt(c['h'])}"
                                        f"\nR{fmt(c['r'])}"), ha="center", va="center", fontsize=7 if c["tipo"] == "rebaje" else 8,
                     bbox=dict(fc="white", ec="none", pad=1))
             if acotar.get(c["tipo"]) is c:
                 cota_h(ax, 0, x0, y0 - paso * 0.6, y0)
-                cota_v(ax, 0, y0, x0 - paso * 0.6, x0)
+                if y0 > 0.05:       # una muesca abierta abajo arranca en el canto
+                    cota_v(ax, 0, y0, x0 - paso * 0.6, x0)
             ax.plot([c["cx"]] * 2, [y0 - paso * 0.3, y0 + c["h"] + paso * 0.3], color="#888",
                     lw=0.5, ls="-.")
             ax.plot([x0 - paso * 0.3, x0 + c["w"] + paso * 0.3], [c["cy"]] * 2, color="#888",

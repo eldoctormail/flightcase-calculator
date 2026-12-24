@@ -33,6 +33,7 @@ import math
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import calado_partido
 from . import materiales as _mat
 from .modelo import (TRAMO_MINIMO, CatalogoTaller, Calado, Herraje, Marca, Panel, Perfil, ResultadoTaller,
                      _pos_n, fmt, round_os, s)
@@ -113,6 +114,7 @@ def _efectivos(P: Dict[str, Any], cat: CatalogoTaller) -> SimpleNamespace:
     E.cie_emb = cd(ref_cie, "tipo", "superficie") == "embutido"
     E.cie_corte = cd(ref_cie, "corte", [0, 0])
     E.cie_radio = cd(ref_cie, "radio", 8)
+    E.cie_tapa = float(cd(ref_cie, "corte_tapa", 0) or 0) if E.cie_emb else 0.0
     E.cie_rem = cd(ref_cie, "remaches", 6)
     E.ref_cierre = ref_cie
     ref_r, ref_rf = g("ref_rueda"), g("ref_rueda_freno")
@@ -153,6 +155,7 @@ class _Armado:
         self.paneles: List[Panel] = []
         self.col: List[Dict[str, Any]] = []
         self.calados: List[Calado] = []
+        self.cie_partido = False                # calado del cierre partido entre cuerpo y tapa
         self.marcas: List[Marca] = []
         self.perfiles: List[Perfil] = []
         self.H: List[list] = []
@@ -303,11 +306,18 @@ class _Armado:
         E = self.E
         if not E.cie_emb:
             return
-        grupos = {p.id: p.grupo for p in self.paneles}
-        for m in list(self.marcas):
-            if m.tipo == "cierre" and grupos.get(m.panel) != "tapa":
-                self.calados.append(Calado(m.panel, "cierre", m.x, m.y - 2 - E.cie_corte[1] / 2,
-                                           E.cie_corte[0], E.cie_corte[1], E.cie_radio))
+        paneles = {p.id: p for p in self.paneles}
+        cals, self.cie_partido = calado_partido.calados(self.marcas, paneles, E.cie_corte, E.cie_radio, E.cie_tapa,
+                                                        E.m_sup, E.h_sup)
+        self.calados += cals
+        if not cals or E.cie_tapa <= 0:
+            return
+        if not self.cie_partido:
+            nombre = self.cat.nombre(E.ref_cierre) if self.cat.existe(E.ref_cierre) else "Cierre"
+            self.A.append(calado_partido.aviso_entero(nombre))
+        elif any(paneles[c.panel].alto - c.alto < E.ala + 10 for c in cals):
+            self.A.append("El calado del cierre no entra en una de las paredes de la junta: el cuerpo o la tapa "
+                               "son muy bajos para ese cierre.")
 
     def _perforacion(self) -> Dict[str, Any]:
         """Datos para la capa de perforaciones de los DXF (perforaciones.py), como modelo.calcular."""
@@ -343,7 +353,8 @@ class _Armado:
         self.remaches += n_esq * E.esq_rem
         if n_cierres_:
             self.H.insert(1, [nom(E.ref_cierre, "Cierre mariposa"), n_cierres_,
-                              cierre_det + (s(", embutido: calado ", E.cie_corte[0], "x", E.cie_corte[1])
+                              cierre_det + (s(", embutido: calado ", E.cie_corte[0], "x", E.cie_corte[1],
+                                              " partido entre cuerpo y tapa" if self.cie_partido else "")
                                             if E.cie_emb else ""), E.ref_cierre])
             self.remaches += n_cierres_ * E.cie_rem
 
@@ -394,6 +405,8 @@ class _Armado:
         P, E, cat = self.P, self.E, self.cat
         n_cie = len([m for m in self.marcas if m.tipo == "cierre" and
                      next((p.grupo for p in self.paneles if p.id == m.panel), "") != "tapa"])
+        if self.cie_partido:
+            calado_partido.anotar_perfiles(self.perfiles, (E.macho, E.hembra), E.cie_corte[0])
         self.herrajes_comunes(n_esq, n_cie, cierre_det)
         if interior is not None:
             self.extras += [list(e) for e in interior.extras]
@@ -449,6 +462,7 @@ class _Armado:
         from . import modelos3d as _m3
         piano = cat.dato(P.get("ref_bisagra", ""), "largo", 0) > 0
         geo_base["ref_esquinero"] = P.get("ref_esquinero") or ""
+        geo_base["cierre_datos"] = cat.fila(E.ref_cierre)["datos"] if cat.existe(E.ref_cierre) else {}
         geo_base["modelos"] = _m3.de_las_reglas(cat, {
             "cierre": E.ref_cierre, "manija": E.ref_manija, "bisagra": "" if piano else P.get("ref_bisagra") or "",
             "pie": P.get("ref_pie") or "", "rueda:giratoria": E.ref_rueda,

@@ -87,6 +87,9 @@ CATEGORIAS: List[Tuple[str, str, List[Tuple[str, str, Any, str]]]] = [
         ("tipo", "Tipo", ("superficie", "embutido"), "Superficie (se remacha encima) o embutido (mariposa: lleva calado)."),
         ("corte", "Calado", "par", "Calado en la placa, ancho x alto en mm (sólo embutidos)."),
         ("radio", "Radio", "num", "Radio de las esquinas del calado (mm)."),
+        ("corte_tapa", "Calado en la tapa", "num", "Cierres de dos mitades: cuántos mm del alto del calado quedan "
+         "del lado de la tapa, medidos desde la línea de cierre. El calado se parte en la junta, con una muesca en "
+         "cada pared y el perfil de cierre cortado a ese ancho. Vacío = todo el calado en el cuerpo."),
         ("prof", "Profundidad", "num", "Profundidad de la cazoleta del cierre (mm)."),
         ("remaches", "Remaches", "num", "Remaches por cierre."),
     ]),

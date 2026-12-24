@@ -167,6 +167,7 @@ def _agujeros_del_panel(V: _Vertices, caras: List[Cara], agujeros: List[List[Vec
     """Perfora una caja (6 caras) con los calados pasantes, que están sobre una de sus caras."""
     pts = V.lista
     validos: List[Tuple[int, int, List[Vec]]] = []
+    muescas: List[Tuple[int, int, List[Vec]]] = []
     for ag in agujeros:
         if len(ag) < 3:
             continue
@@ -192,6 +193,9 @@ def _agujeros_del_panel(V: _Vertices, caras: List[Cara], agujeros: List[List[Vec
         by0, by1 = min(b[1] for b in borde), max(b[1] for b in borde)
         p2 = [plano(p) for p in ag]
         x0, x1, y0, y1 = min(p[0] for p in p2), max(p[0] for p in p2), min(p[1] for p in p2), max(p[1] for p in p2)
+        if _es_muesca(p2, borde):
+            muescas.append((f_out, f_in, ag))
+            continue
         if not (bx0 + 0.05 < x0 and x1 < bx1 - 0.05 and by0 + 0.05 < y0 and y1 < by1 - 0.05):
             avisos.append(f"{nombre}: un calado toca el borde del panel; no se perforó en el STEP.")
             continue
@@ -200,6 +204,7 @@ def _agujeros_del_panel(V: _Vertices, caras: List[Cara], agujeros: List[List[Vec
             continue
         validos.append((f_out, f_in, ag))
 
+    _abrir_muescas(V, caras, muescas)
     for f_out, f_in, ag in validos:
         n_out = _unit(_newell([pts[j] for j in caras[f_out][0]]))
         t = _punto(_resta(pts[caras[f_in][0][0]], pts[caras[f_out][0][0]]), n_out)
@@ -214,6 +219,70 @@ def _agujeros_del_panel(V: _Vertices, caras: List[Cara], agujeros: List[List[Vec
         for i in range(n):
             j = (i + 1) % n
             caras.append([[afuera[i], afuera[j], adentro[j], adentro[i]]])
+    caras[:] = [c for c in caras if c]
+
+
+def _lado_de(p, a, b) -> Optional[float]:
+    """Distancia de `a` al punto p si está sobre el segmento a-b (en el plano); None si no."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    largo = math.hypot(dx, dy)
+    if largo < 1e-9:
+        return None
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / largo
+    lejos = abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / largo
+    return t if lejos < 0.05 and 0.05 < t < largo - 0.05 else None
+
+
+def _es_muesca(ag, borde) -> bool:
+    """Calado abierto: empieza y termina sobre un mismo canto del panel y el resto queda adentro."""
+    for i, a in enumerate(borde):
+        b = borde[(i + 1) % len(borde)]
+        if _lado_de(ag[0], a, b) is None or _lado_de(ag[-1], a, b) is None:
+            continue
+        bx, by = [q[0] for q in borde], [q[1] for q in borde]
+        return all(min(bx) + 0.05 < x < max(bx) - 0.05 and min(by) + 0.05 < y < max(by) - 0.05 for x, y in ag[1:-1])
+    return False
+
+
+def _abrir_muescas(V: _Vertices, caras: List[Cara], muescas: List[Tuple[int, int, List[Vec]]]) -> None:
+    """Incorpora las muescas al borde de las dos caras grandes del panel y rehace el canto donde se abren."""
+    pts = V.lista
+    por_canto: Dict[Tuple[int, int, int], List[Tuple[float, List[Vec]]]] = {}
+    for f_out, f_in, ag in muescas:
+        lazo = caras[f_out][0]
+        for i, ia in enumerate(lazo):
+            a, b = pts[ia], pts[lazo[(i + 1) % len(lazo)]]
+            e = _unit(_resta(b, a))
+            t0, t1 = _punto(_resta(ag[0], a), e), _punto(_resta(ag[-1], a), e)
+            if all(_largo(_resta(_resta(p, a), tuple(x * t for x in e))) < 0.05 for p, t in ((ag[0], t0), (ag[-1], t1))):
+                por_canto.setdefault((f_out, f_in, i), []).append((min(t0, t1), ag if t0 < t1 else ag[::-1]))
+                break
+    nuevos: Dict[int, Dict[int, List[int]]] = {}
+    for (f_out, f_in, i), lista in por_canto.items():
+        lazo = caras[f_out][0]
+        ia, ib = lazo[i], lazo[(i + 1) % len(lazo)]
+        n_out = _unit(_newell([pts[j] for j in lazo]))
+        t = _punto(_resta(pts[caras[f_in][0][0]], pts[ia]), n_out)
+        al_fondo = lambda p: (p[0] + n_out[0] * t, p[1] + n_out[1] * t, p[2] + n_out[2] * t)
+        # el canto viejo (entero o en tramos): todas las caras de ese plano
+        m = _unit(_cruz(_resta(pts[ib], pts[ia]), n_out))
+        for f, cara in enumerate(caras):
+            if cara and f not in (f_out, f_in) and all(abs(_punto(_resta(pts[j], pts[ia]), m)) < 0.05 for j in cara[0]):
+                caras[f] = []
+        medio = [V.indice(p) for _, ag in sorted(lista, key=lambda q: q[0]) for p in ag]
+        camino = [ia] + medio + [ib]
+        atras = [V.indice(al_fondo(pts[j])) for j in camino]
+        for p in range(len(camino) - 1):
+            caras.append([[camino[p], camino[p + 1], atras[p + 1], atras[p]]])
+        nuevos.setdefault(f_out, {})[ia, ib] = medio
+        nuevos.setdefault(f_in, {})[atras[0], atras[-1]] = atras[1:-1]
+    for f, tramos in nuevos.items():
+        lazo, out = caras[f][0], []
+        for i, ia in enumerate(lazo):
+            ib = lazo[(i + 1) % len(lazo)]
+            out.append(ia)
+            out += tramos.get((ia, ib)) or list(reversed(tramos.get((ib, ia)) or []))
+        caras[f][0] = out
 
 
 def _orientar(cuerpo: Cuerpo) -> None:

@@ -30,7 +30,8 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from .modelo import ResultadoTaller, tornillos_marco
+from . import calado_partido
+from .modelo import Marca, ResultadoTaller, tornillos_marco
 
 CAPA_REMACHES = "PERFORACIONES"
 CAPA_TORNILLOS = "TORNILLOS"
@@ -446,8 +447,12 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
             return d
         return dict(pf.get(clave) or {})
 
+    por_panel_cal: Dict[str, List[Any]] = {}
+    for c in res.calados:
+        por_panel_cal.setdefault(c.panel, []).append(c)
+
     def junta(pid: str, mx: float, my: float, e: Tuple[int, int], cuerpo: bool,
-              datos: Dict[str, Any], tipo: str) -> None:
+              datos: Dict[str, Any], tipo: str, plano: str = "c1") -> None:
         """Cierre o bisagra: (mx, my) es la marca del modelo, `e` la dirección hacia la línea
         de cierre en el panel. dy de las perforaciones: desde la línea, negativo en el cuerpo."""
         ex, ey = e
@@ -462,6 +467,17 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
         dm, capa = propio(datos)
         n = int(datos.get("remaches", 6) or 0)
         propias = _lista_perforaciones(datos)
+        muesca = calado_partido.de_marca(por_panel_cal.get(pid, ()), Marca(pid, tipo, mx, my, 0, 0, plano)) \
+            if tipo == "cierre" and ex == 0 else None
+        if muesca is None and tipo == "cierre" and ex == 0 and datos.get("corte_tapa") and datos.get("corte"):
+            propias = None      # de dos mitades, pero acá el calado fue entero al cuerpo: esos agujeros no van
+        if propias is None and muesca is not None:      # dos mitades: remaches alrededor de cada muesca
+            cw, ct = muesca.ancho, float(datos.get("corte_tapa") or 0)
+            propias = []
+            for sg, hondo, cuantos in ((-1, float(datos["corte"][1]) - ct, n - n // 2), (1, ct, n // 2)):
+                lados = [-1, 1] if cuantos >= 4 else []
+                propias += [(sx * (cw / 2 + 6), sg * hondo / 2) for sx in lados]
+                propias += [(dx, sg * (hondo + 6)) for dx in _parejo(cuantos - len(lados), cw / 2 - 6)]
         if propias is None:
             if tipo == "bisagra":
                 k = max(1, n // 2)
@@ -502,6 +518,9 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
         # huella del herraje: tapa los remaches del perfil que quedan debajo
         a = 30.0 if tipo == "bisagra" else 26.0
         lejos = 58.0 if cuerpo else 44.0
+        if muesca is not None:
+            a = muesca.ancho / 2 + 13
+            lejos = muesca.alto + 16
         if ex == 0:
             huella(pid, lx - a, ly, lx + a, ly - ey * lejos)
         else:
@@ -516,7 +535,7 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
             c2 = m.texto == "c2"
             ey = (1 if not c2 else -1) if cuerpo else (-1 if not c2 else 1)
             clave = "bisagra" if m.tipo == "bisagra" else "cierre"
-            junta(m.panel, m.x, m.y, (0, ey), cuerpo, datos_de(m, clave), m.tipo)
+            junta(m.panel, m.x, m.y, (0, ey), cuerpo, datos_de(m, clave), m.tipo, m.texto)
         elif m.tipo == "cierre_esquina":     # baúl plegable: traba la pared contra el ángulo del lateral
             ex = -1 if m.x < paneles[m.panel].ancho / 2 else 1
             junta(m.panel, m.x + ex * (25 - m_alto), m.y, (ex, 0), True, datos_de(m, "cierre"), "cierre")
@@ -605,8 +624,11 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
 
     # --- 5) limpiar: perfiles tapados por herrajes, fuera del panel, dentro de calados, repetidos ---
     pasantes: Dict[str, List[Tuple[float, float, float, float]]] = {}
+    muescas: Dict[str, List[Any]] = {}
     for c in res.calados:
-        if c.tipo != "rebaje":
+        if c.borde:
+            muescas.setdefault(c.panel, []).append(c)
+        elif c.tipo != "rebaje":
             pasantes.setdefault(c.panel, []).append((c.cx - c.ancho / 2, c.cy - c.alto / 2,
                                                      c.cx + c.ancho / 2, c.cy + c.alto / 2))
     final: Dict[str, List[Agujero]] = {}
@@ -623,6 +645,8 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
             if getattr(pan, "contorno", None) and not _dentro(pan, a.x, a.y, r):
                 continue
             if any(q[0] - r < a.x < q[2] + r and q[1] - r < a.y < q[3] + r for q in pasantes.get(pid, [])):
+                continue
+            if any(calado_partido.adentro(c, a.x, a.y, r) for c in muescas.get(pid, [])):
                 continue
             if any(math.hypot(a.x - b.x, a.y - b.y) < DISTANCIA_MINIMA for b in buenos):
                 continue

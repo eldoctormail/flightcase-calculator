@@ -215,7 +215,8 @@ def placa_dxf(pl: Dict[str, Any], piezas_por_num: Dict[int, Dict[str, Any]],
     contorno y los calados pasantes en la capa 0, rebajes en REBAJE, marcas de herrajes en MARCA,
     logos en GRABADO, agujeros de remaches y tornillos en PERFORACIONES y TORNILLOS y el número
     de pieza en TEXTO (para apagar en el CAM)."""
-    from .produccion import _color_capa, _dxf_circulo, _dxf_linea, _dxf_polilinea, _rect_redondeado
+    from .produccion import _color_capa, _dxf_circulo, _dxf_linea, _dxf_polilinea, _dxf_tramo, _rect_redondeado
+    from .calado_partido import contorno_con_muescas
     trazos_por_num = trazos_por_num or {}
     agujeros_por_num = agujeros_por_num or {}
     ent: List[str] = []
@@ -227,12 +228,14 @@ def placa_dxf(pl: Dict[str, Any], piezas_por_num: Dict[int, Dict[str, Any]],
         pz = piezas_por_num.get(p["num"], {})
         w, h, rot = p["w"], p["h"], p["rot"]
         t = _transformar(p["x"], p["y"], h, rot)
-        esq = [t(*q) for q in pz["contorno"]] if pz.get("contorno") else [t(0, 0), t(w, 0), t(w, h), t(0, h)]
-        ent += [_dxf_linea("0", esq[i], esq[(i + 1) % len(esq)]) for i in range(len(esq))]
-        for c in pz.get("calados", []):
+        borde, en_borde = contorno_con_muescas(pz.get("contorno") or [(0, 0), (w, 0), (w, h), (0, h)], pz.get("calados", []))
+        ent += [_dxf_tramo(capa, q, t) for capa, q in borde]
+        for i, c in enumerate(pz.get("calados", [])):
             capa = "REBAJE" if c["tipo"] == "rebaje" else (c.get("capa") or "0")
             if capa not in [q[0] for q in capas]:
                 capas.append((capa, _color_capa(capa)))
+            if i in en_borde:
+                continue
             if c.get("puntos"):
                 ent += [_dxf_polilinea(capa, [t(*q) for q in pts]) for pts in c["puntos"]]
                 continue

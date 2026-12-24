@@ -18,6 +18,7 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from . import calado_partido
 from .malla import ComponentLayer, PolygonFace3D, Point3D, Segment3D, WireframeMesh3D
 from .modelo import ResultadoTaller
 
@@ -475,6 +476,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         tp = col.get("esp", t)
         d_c, d_s = len(k.caras), len(k.solidos)
         k.caja(o, u, vv, n, p.ancho, p.alto, tp, color, _GRUPO_CAPA.get(grupo, 30), p.nombre)
+        _abrir_cantos(k, o, u, vv, [c for c in calados.get(p.id, []) if c.borde])
         k.marcar(d_c, d_s, p.id, colores_pz.get(p.id, "") if color != "resalte" else "")
         sol_panel = k.solidos[-1]
         fuera = _mul(n, -1)
@@ -496,10 +498,12 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             k.contorno([_sum(o, cara, _mul(u, a), _mul(vv, b)) for a, b in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))],
                        "profile", f"{p.nombre}: {c.tipo}")
             k.calados.append((p.nombre, [k._p(_sum(o, _mul(u, a), _mul(vv, b)), False)
-                                         for a, b in _rect_redondeado(x0, y0, x1, y1, c.radio)]))
+                                         for a, b in _contorno_calado(c)]))
             sol_panel.agujeros.append(k.calados[-1][1])
             centro_c = _sum(o, _mul(u, c.cx), _mul(vv, c.cy))
             propio = id(c) in man_ids       # los puestos a mano llevan el modelo de su artículo
+            if c.borde and k.visible(P_CIERRES) and id(c) not in con_modelo and (propio or _de_reglas(geo, "cierre") is None):
+                _cazoleta_partida(k, geo, o, u, vv, n, c, grupo.startswith("tapa"), col_m(c, P_CIERRES, "cierre"))
             uso_c = {"encastre": "plato", "cazoleta": "cazoleta", "manija": "manija"}.get(c.tipo.split(" ")[0])
             paso_c = P_MANIJAS if uso_c == "manija" else P_RUEDAS
             art = _de_reglas(geo, uso_c) if uso_c and not propio and k.visible(paso_c) else None
@@ -555,7 +559,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                 # el modelo es la pieza entera: va una sola vez, con la mitad del cuerpo
                 if grupo == "cuerpo" and k.visible(P_CIERRES):
                     d = 1 if m.texto == "c1" else -1
-                    dy, saliente = _lugar_cierre(geo, m.tipo, s)
+                    dy, saliente = _lugar_cierre(geo, m.tipo, s, calado_partido.de_marca(calados.get(p.id, []), m))
                     _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y + d * dy), _mul(fuera, saliente)),
                                     u, _mul(vv, d), fuera, col_m(m, P_CIERRES, "cierre"))
             elif art is not None and m.tipo == "cierre_acceso":
@@ -585,12 +589,14 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                 ys = ((m.y - 35 * d, m.y + (14 if m.tipo == "bisagra" else 18) * d) if grupo == "cuerpo"
                       else (m.y - 22 * d, m.y + 14 * d))
                 col_c = col_m(m, P_CIERRES, "cierre")
+                muesca = calado_partido.de_marca(calados.get(p.id, []), m) if m.tipo == "cierre" else None
+                s_m = -8.0 if muesca is not None else s        # adentro de la cazoleta o sobre el perfil
                 if m.tipo == "bisagra":
                     _bisagra(k, o, u, vv, n, m.x, ys, d, s, col_c)
                 elif grupo == "cuerpo":
-                    _cierre_mariposa(k, o, u, vv, n, m.x, ys, s, col_c)
+                    _cierre_mariposa(k, o, u, vv, n, m.x, ys, s_m, col_c)
                 else:
-                    _gancho_cierre(k, o, u, vv, n, m.x, ys, s, col_c)
+                    _gancho_cierre(k, o, u, vv, n, m.x, ys, s_m, col_c)
             elif m.tipo == "rueda" and (geo["horizontal"] or geo["frontal"]) and not geo["base"] and k.visible(P_RUEDAS):
                 _rueda(k, geo, o, u, vv, fuera, m.x, m.y, m.texto == "freno", ex,
                        "fija" if m.texto == "fija" else "", (geo.get("cazoleta") or {}).get("prof", 0.0))
@@ -641,12 +647,23 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
     m_alto, h_alto, pared = geo["cierre_m_alto"], geo["cierre_h_alto"], geo["pared"]
     yj = Y - geo["j_cub"]
 
-    def aro(z0: float, alto: float, color: str, partir: bool = False) -> None:
+    bocas = calado_partido.segmentos_junta(res.calados, geo["colocaciones"])
+
+    def aro(z0: float, alto: float, color: str, partir: bool = False, zp: Optional[float] = None) -> None:
+        """`zp`: la altura del aro con el case cerrado (z0 lleva la apertura de la tapa)."""
+        zp = z0 if zp is None else zp
+
         def marco(ylo: float, yhi: float, dy: float) -> None:
             for x0, x1, y0, y1 in ((-s, X + s, -s, pared), (-s, X + s, Y - pared, Y + s),
                                    (-s, pared, pared, Y - pared), (X - pared, X + s, pared, Y - pared)):
-                k.bloque(x0, x1, max(y0, ylo) + dy, min(y1, yhi) + dy, z0, z0 + alto, color,
-                         ComponentLayer.BASE_ALU, "Perfil de cierre")
+                ya, yb = max(y0, ylo), min(y1, yhi)
+                if yb - ya <= 0.01:
+                    continue
+                # donde va un cierre de dos mitades el perfil está cortado
+                for q, a, b, c in calado_partido.tramos_perfil((x0, ya, zp), (1, 0, 0), (0, 1, 0), (0, 0, 1),
+                                                               x1 - x0, yb - ya, alto, bocas):
+                    k.bloque(q[0], q[0] + a, q[1] + dy, q[1] + b + dy, q[2] - zp + z0, q[2] - zp + z0 + c, color,
+                             ComponentLayer.BASE_ALU, "Perfil de cierre")
         if partir and geo["cubierta"]:
             if ver_fija:
                 marco(-1e9, yj, 0.0)
@@ -657,16 +674,16 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
 
     if k.visible(P_AROS):
         sin_tapas = op.resaltar_cubierta or op.vista_parte or op.resaltar_que
-        aro(zc1 - m_alto + ex * 0.7, m_alto, k.color_perfil(P_AROS, "profile"), True)
+        aro(zc1 - m_alto + ex * 0.7, m_alto, k.color_perfil(P_AROS, "profile"), True, zc1 - m_alto)
         if not sin_tapas:
             k.giro = giros.get("tapa")
-            aro(zc1 + lift - ex * 0.7, h_alto, k.color_perfil(P_AROS, "profile_h"))
+            aro(zc1 + lift - ex * 0.7, h_alto, k.color_perfil(P_AROS, "profile_h"), zp=zc1)
             k.giro = None
         if geo["dos_tapas"]:
-            aro(zc2 - ex * 0.7, m_alto, k.color_perfil(P_AROS, "profile"), True)
+            aro(zc2 - ex * 0.7, m_alto, k.color_perfil(P_AROS, "profile"), True, zc2)
             if not sin_tapas:
                 k.giro = giros.get("tapa2")
-                aro(zc2 - h_alto - lift + ex * 0.7, h_alto, k.color_perfil(P_AROS, "profile_h"))
+                aro(zc2 - h_alto - lift + ex * 0.7, h_alto, k.color_perfil(P_AROS, "profile_h"), zp=zc2 - h_alto)
                 k.giro = None
 
     # Ángulos de las aristas y esquineros (aristas_y_esquineros)
@@ -968,6 +985,70 @@ def _rect_redondeado(x0: float, y0: float, x1: float, y1: float, r: float, por_e
     return pts
 
 
+def _cazoleta_partida(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec, c, tapa: bool, color: str) -> None:
+    """La mitad de la cazoleta de un cierre de dos mitades (sin modelo 3D): reborde, fondo y paredes,
+    desde la muesca hasta la línea de cierre."""
+    datos = (geo.get("cierre_datos") or {})
+    prof, reb, e = float(datos.get("prof") or 13), 12.0, 1.2
+    d = 1 if c.borde == "y1" else -1
+    junta = c.cy + d * (c.alto / 2 + geo["cierre_h_sup" if tapa else "cierre_m_sup"])
+    fondo = c.cy - d * c.alto / 2
+    x0, x1 = c.cx - c.ancho / 2, c.cx + c.ancho / 2
+
+    def caja(a0: float, a1: float, b0: float, b1: float, z0: float, z1: float) -> None:
+        """z hacia adentro del case, desde la cara de afuera del panel."""
+        b0, b1 = min(b0, b1), max(b0, b1)
+        k.caja(_sum(o, _mul(u, a0), _mul(v, b0), _mul(n, z0)), u, v, n, a1 - a0, b1 - b0, z1 - z0, color,
+               ComponentLayer.BASE_ALU, "Cazoleta del cierre")
+    caja(x0 - reb, x0, fondo, junta, -e, 0)
+    caja(x1, x1 + reb, fondo, junta, -e, 0)
+    caja(x0 - reb, x1 + reb, fondo - d * reb, fondo, -e, 0)
+    caja(x0 + 1, x1 - 1, fondo + d, junta, prof - e, prof)
+    caja(x0 + 1, x0 + 1 + e, fondo + d, junta, 0, prof - e)
+    caja(x1 - 1 - e, x1 - 1, fondo + d, junta, 0, prof - e)
+    caja(x0 + 1 + e, x1 - 1 - e, fondo + d, fondo + d * (1 + e), 0, prof - e)
+
+
+def _contorno_calado(c) -> List[Tuple[float, float]]:
+    """Contorno de un calado en el panel; el de una muesca va del canto al canto."""
+    if c.borde:
+        return calado_partido.puntos(c.cx, c.cy, c.ancho, c.alto, c.radio, c.borde)
+    return _rect_redondeado(c.cx - c.ancho / 2, c.cy - c.alto / 2, c.cx + c.ancho / 2, c.cy + c.alto / 2, c.radio)
+
+
+def _abrir_cantos(k: _Constructor, o: Vec, u: Vec, v: Vec, muescas) -> None:
+    """Saca del canto del panel recién dibujado (el último sólido) los tramos donde se abren las muescas."""
+    import numpy as np
+    so = k.solidos[-1] if muescas else None
+    for c in muescas:
+        y = c.cy + c.alto / 2 * (1 if c.borde == "y1" else -1)
+        a, b = (np.array(_xyz(k._p(_sum(o, _mul(u, c.cx + sg * c.ancho / 2), _mul(v, y)), False))) for sg in (-1, 1))
+        eje = (b - a) / c.ancho
+        hacia = np.array(k.girar(v), dtype=float)       # normal del canto (con más o con menos)
+        for i in range(so.desde, len(k.caras)):
+            f = k.caras[i]
+            P = np.array([_xyz(q) for q in f.vertices])
+            nor = np.array(f.normal, dtype=float)
+            if len(P) != 4 or abs(float(nor @ hacia)) < 0.99 or np.abs((P - a) @ nor).max() > 0.05:
+                continue
+            t = (P - a) @ eje
+            if not (t.min() < -0.01 and t.max() > c.ancho + 0.01):
+                continue
+            # el rectángulo del canto en dos: lo que queda a cada lado de la muesca
+            lados = []
+            for desde, hasta in ((t.min(), 0.0), (c.ancho, t.max())):
+                q = np.clip(t, desde, hasta)
+                lados.append(replace(f, vertices=tuple(Point3D(*(P[j] + eje * (q[j] - t[j]))) for j in range(4))))
+            k.caras[i] = lados[0]
+            k.caras.append(lados[1])
+            so.hasta = len(k.caras)
+            break
+
+
+def _xyz(p: Point3D) -> Vec:
+    return (p.x, p.y, p.z)
+
+
 def _tipo_i(geo: dict, i: int) -> str:
     tipos = geo.get("ruedas_tipos") or []
     return tipos[i] if i < len(tipos) else ("freno" if i < geo["rueda_frenos"] else "giratoria")
@@ -1135,10 +1216,12 @@ def _modelo_en_cara(k: _Constructor, art, centro: Vec, u: Vec, v: Vec, fuera: Ve
     k.modelo(mod, orient, local, color, ComponentLayer.BASE_ALU, nombre)
 
 
-def _lugar_cierre(geo: dict, tipo: str, s: float) -> Tuple[float, float]:
+def _lugar_cierre(geo: dict, tipo: str, s: float, muesca=None) -> Tuple[float, float]:
     """(alto, saliente) del centro del modelo de un cierre o bisagra respecto de su marca en el
     cuerpo: uno embutido va en su calado; los de superficie, sobre el perfil, centrados en la junta."""
     datos = geo["modelos"][tipo]["datos"]
+    if muesca is not None:      # de dos mitades: el calado cruza la junta
+        return geo["cierre_m_alto"] + float(datos["corte_tapa"]) - float(datos["corte"][1]) / 2, 0.0
     if tipo == "cierre" and datos.get("tipo") == "embutido" and datos.get("corte"):
         return -2.0 - float(datos["corte"][1]) / 2, 0.0
     return geo["cierre_m_alto"], s

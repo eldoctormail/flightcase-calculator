@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from .calado_partido import contorno_con_muescas
 from .modelo import ResultadoTaller, fmt
 from .planos import generar as gen
 
@@ -35,7 +36,8 @@ def lineas_datos(res: ResultadoTaller) -> List[str]:
     out += [_linea("PANEL", p.id, p.nombre, p.grupo, p.ancho, p.alto) for p in res.paneles]
     out += [_linea("CONTORNO", p.id, *[f"{fmt(x)};{fmt(y)}" for x, y in p.contorno])
             for p in res.paneles if p.contorno]
-    out += [_linea("CALADO", c.panel, c.tipo, c.cx, c.cy, c.ancho, c.alto, c.radio) for c in res.calados]
+    out += [_linea("CALADO", c.panel, c.tipo, c.cx, c.cy, c.ancho, c.alto, c.radio, *([c.borde] if c.borde else []))
+            for c in res.calados]
     out += [_linea("MARCA", m.panel, m.tipo, m.x, m.y, m.ancho, m.alto, m.texto) for m in res.marcas]
     out += [_linea("PERFIL", p.nombre, p.descripcion, p.largo, p.cantidad, p.corte, p.ref) for p in res.perfiles]
     out += [_linea("EXTRA", *e) for e in res.extras]
@@ -192,6 +194,17 @@ def _dxf_polilinea(capa: str, pts) -> str:
             f"  0\nSEQEND\n  8\n{capa}\n")
 
 
+def _dxf_tramo(capa: str, t: tuple, mover=lambda x, y: (x, y)) -> str:
+    """Línea o arco de calado_partido.contorno_con_muescas (el arco del DXF gira siempre antihorario)."""
+    if t[0] == "L":
+        return _dxf_linea(capa, mover(*t[1]), mover(*t[2]))
+    c, p, q = (mover(*x) for x in t[1:4])
+    a, b = (round(math.degrees(math.atan2(x[1] - c[1], x[0] - c[0])), 6) % 360 for x in (p, q))
+    if (b - a) % 360 > 180:
+        a, b = b, a
+    return _dxf_arco(capa, c, t[4], a, b if b > a else b + 360)
+
+
 def _rect_redondeado(capa: str, cx: float, cy: float, w: float, h: float, r: float) -> List[str]:
     """Rectángulo centrado con esquinas redondeadas (mismo recorte de radio que rect_redondeado)."""
     rr = min(r, w / 2 - 0.01, h / 2 - 0.01)
@@ -221,12 +234,15 @@ def panel_dxf(ancho: float, alto: float, calados: List[Dict[str, Any]] = (), tra
     `contorno` reemplaza al rectángulo ancho x alto (paneles en trapecio)."""
     ent: List[str] = []
     esquinas = list(contorno) if contorno else [(0, 0), (ancho, 0), (ancho, alto), (0, alto)]
-    ent += [_dxf_linea("0", esquinas[i], esquinas[(i + 1) % len(esquinas)]) for i in range(len(esquinas))]
+    borde, en_borde = contorno_con_muescas(esquinas, calados)
+    ent += [_dxf_tramo(capa, t) for capa, t in borde]
     capas = [("0", 7), ("REBAJE", 1)]
-    for c in calados:
+    for i, c in enumerate(calados):
         capa = "REBAJE" if c["tipo"] == "rebaje" else (c.get("capa") or "0")
         if capa not in [q[0] for q in capas]:
             capas.append((capa, _color_capa(capa)))
+        if i in en_borde:     # muesca abierta en el canto: ya está en el contorno
+            continue
         if c.get("puntos"):   # calado de espuma con forma (redondo, dedos, contorno)
             ent += [_dxf_polilinea(capa, pts) for pts in c["puntos"]]
             continue
