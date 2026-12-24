@@ -104,7 +104,8 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
                                          for a, b in _contorno_calado(c)]))
             sol.agujeros.append(k.calados[-1][1])
             if c.borde and k.visible(F_CIERRES) and _de_reglas(geo, "cierre") is None:
-                _cazoleta_partida(k, geo, o, u, vv, n, c, col["grupo"] == "tapa", color(F_CIERRES, "cierre"))
+                _cazoleta_partida(k, geo, o, u, vv, n, c, col["grupo"] == "tapa", color(F_CIERRES, "cierre"),
+                                  geo["cierre_saliente"])
             if c.tipo == "manija" and k.visible(F_MANIJAS):
                 if art_man is not None:
                     _modelo_en_cara(k, art_man, _sum(o, _mul(u, c.cx), _mul(vv, c.cy)), u, vv, fuera,
@@ -174,6 +175,7 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
     if k.visible(F_CIERRES):
         s_ = geo["cierre_saliente"]
         partido = any(c.borde for c in res.calados)
+        abierto = op.abrir_tapa > 0 or ex > 0 or plegado
         artes = {"cierre": _de_reglas(geo, "cierre"), "bisagra": _de_reglas(geo, "bisagra")}
         for h in geo["herrajes"]:
             d = poner(h["mueve"])
@@ -182,10 +184,16 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
             art = artes["bisagra" if h["tipo"] == "bisagra" else "cierre"]
             if art is not None:
                 # el modelo es la pieza entera: va con la mitad del cuerpo, en su calado o en la junta
-                if h["tipo"] != "gancho" and h["d"] > 0:
+                en_dos = partido and h["tipo"] in ("cierre", "gancho")
+                if en_dos and abierto:          # cada mitad con su parte
+                    datos = geo["modelos"]["cierre"]["datos"]
+                    y = float(datos["corte_tapa"]) - float(datos["corte"][1]) / 2      # desde la línea de cierre
+                    _modelo_en_cara(k, art, _sum(o, _mul(h["u"], h["x"]), _mul(h["v"], y), _mul(h["n"], -s_)),
+                                    h["u"], h["v"], _mul(h["n"], -1), col,
+                                    parte="tapa" if h["tipo"] == "gancho" else "cuerpo")
+                elif h["tipo"] != "gancho" and h["d"] > 0:
                     y0, y1 = h["ys"]
                     yj = y0 + 35 if h["tipo"] == "bisagra" else y0 + 35 * (y1 - y0) / 53
-                    en_dos = partido and h["tipo"] == "cierre"
                     dy, saliente = _lugar_cierre(geo, h["tipo"], s_, True if en_dos else None)
                     if dy > 0 or en_dos:      # medido desde la junta, no desde la marca
                         dy -= geo["cierre_m_sup"]

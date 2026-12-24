@@ -466,3 +466,51 @@ def test_partido_en_las_otras_formas(estilo, partido):
     if partido:       # los dos perfiles del frente quedan en tramos
         for cual in ("macho", "hembra"):
             assert sum(1 for s in malla.solidos if s.nombre == f"Perfil de cierre {cual}") > 4
+
+
+# cuerpo y tapa de la cazoleta por separado, y la mariposa, que cruza la junta (y = 13)
+DOS_MITADES = [(-51, -52, 0, 51, 13, 1.2), (-51, 13, 0, 51, 53, 1.2), (-39, -41, -13, 39, 13, 0),
+               (-39, 13, -13, 39, 41, 0), (-5, -20, 1.2, 5, 25, 3)]
+
+
+@pytest.mark.parametrize("a_mano", [False, True])
+def test_el_cierre_tapa_el_perfil_y_se_abre_con_la_tapa(tmp_path, a_mano):
+    _cargar(tmp_path, **{"L905-915Z": DOS_MITADES})
+    P = dict(L905, manijas=False)
+    if a_mano:
+        P.update(cierres_frente_n=-1, cierres_laterales="no", ref_cierre="",
+                 herrajes_manuales=[["L905/915Z", "frente", 350, 300, 0, 0]])
+    res = calcular(P)
+    nombre = next(f["nombre"] for f in C.filas_actuales() if f["ref"] == "L905/915Z")
+    s, zc = res.valores["geo"]["cierre_saliente"], res.valores["geo"]["z_cierre"]
+
+    def caras(malla):
+        return np.array([[(p.x, p.y, p.z) for p in f.vertices] for f in malla.faces if f.label == nombre])
+    cerrado = malla_3d(res)
+    # el reborde empieza donde termina el perfil: lo tapa (el frente mira hacia -y)
+    assert caras(cerrado)[:, :, 1].min() == pytest.approx(-s - 3, abs=0.1)
+    assert cerrado.modelos
+    abierto = malla_3d(res, Opciones3D(abrir_tapa=200))
+    q, r = caras(cerrado), caras(abierto)
+    assert len(q) == len(r) and not abierto.modelos
+    sube = r[:, :, 2].min(axis=1) > zc + 199           # lo que se fue con la tapa: la mitad de arriba
+    n = len(DOS_MITADES)
+    assert sube.sum() * n == len(r) * 2
+    assert r[~sube][:, :, 2].max() < zc + 30
+
+
+def test_el_cierre_tapa_el_perfil_en_todos_los_sistemas(tmp_path):
+    """En los estilos híbridos la placa va más adentro que el perfil: el cierre apoya igual sobre el perfil."""
+    import json
+    from flightcase.paths import bundled_resource
+    from flightcase.taller import estilos
+    _cargar(tmp_path, **{"L905-915Z": DOS_MITADES})
+    D = json.loads(bundled_resource("taller_parametros.json").read_text(encoding="utf-8"))
+    nombre = next(f["nombre"] for f in C.filas_actuales() if f["ref"] == "L905/915Z")
+    for estilo in ("hibrido_liviano", "baul_tapa_suelta", "anvil_absen", "rack_inclinado"):
+        res = calcular(dict(estilos.aplicar(dict(D), estilos.buscar(estilo), D), ref_cierre="L905/915Z"))
+        for op in (Opciones3D(), Opciones3D(abrir_tapa=200)):
+            malla = malla_3d(res, op)
+            y = {q: min(p.y for f in malla.faces if f.label.startswith(q) for p in f.vertices)
+                 for q in (nombre, "Perfil de cierre")}
+            assert y[nombre] <= y["Perfil de cierre"] - 2.5, (estilo, y)

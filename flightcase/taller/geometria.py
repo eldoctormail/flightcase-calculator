@@ -200,16 +200,31 @@ class _Constructor:
             M[:3, i] = (q.x - o.x, q.y - o.y, q.z - o.z)
         return M
 
-    def modelo(self, mod, orient, local, color: str, capa: int, etiqueta: str) -> None:
+    def modelo(self, mod, orient, local, color: str, capa: int, etiqueta: str, parte: str = "") -> None:
         """Dibuja un modelo STEP: `orient` lo pone derecho sobre la cara y `local` (4x4) lo
-        lleva a las coordenadas locales del case."""
+        lleva a las coordenadas locales del case. `parte` ("cuerpo" o "tapa") dibuja sólo esa mitad
+        de un cierre de dos mitades: con el case abierto cada una queda en su lugar."""
         import numpy as np
         M = self.rigida() @ local @ orient
         m = mod.malla
         V = m.vertices @ M[:3, :3].T + M[:3, 3]
         espejo = float(np.linalg.det(M[:3, :3])) < 0
         pts = [Point3D(float(x), float(y), float(z)) for x, y, z in V]
-        T = m.triangulos[:, ::-1] if espejo else m.triangulos
+        T, aristas = m.triangulos, m.aristas
+        if parte:
+            from . import modelos3d
+            tapa = modelos3d.mitad_de_tapa(m, orient)
+            if tapa is None:            # no se sabe partirlo: va entero con el cuerpo
+                if parte == "tapa":
+                    return
+                parte = ""
+            else:
+                va = tapa if parte == "tapa" else ~tapa
+                T = T[va[T[:, 0]]]
+                redondo = lambda q: tuple(np.round(q, 2).tolist())
+                de_tapa = {redondo(q) for q in m.vertices[tapa]}
+                aristas = [a for a in aristas if (redondo(a[0]) in de_tapa and redondo(a[-1]) in de_tapa) == (parte == "tapa")]
+        T = T[:, ::-1] if espejo else T
         a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
         nn = np.cross(b - a, c - a)
         largo = np.linalg.norm(nn, axis=1)
@@ -219,11 +234,11 @@ class _Constructor:
                 continue
             self.caras.append(PolygonFace3D(vertices=(pts[i], pts[j], pts[k_]), normal=(n_[0] / l, n_[1] / l, n_[2] / l),
                                             color_group=color, label=etiqueta, layer_order=capa, contorno=False))
-        for ar in m.aristas:
+        for ar in aristas:
             q = ar @ M[:3, :3].T + M[:3, 3]
             for p0, p1 in zip(q[:-1].tolist(), q[1:].tolist()):
                 self.segmentos.append(Segment3D(Point3D(*p0), Point3D(*p1), "arista", color, etiqueta))
-        if espejo:     # un espejo no se puede ubicar en un STEP: va como superficies
+        if espejo or parte:     # un espejo o una mitad no se pueden ubicar en un STEP: van como superficies
             self.solidos.append(Solido3D(etiqueta, color, desde, len(self.caras)))
         else:
             self.modelos.append(ModeloPuesto(etiqueta, mod.ruta, M, color))
@@ -438,14 +453,20 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         marcas.setdefault(m.panel, []).append(m)
     hib = geo["hibrido"]
     s = geo["cierre_saliente"]
+    abierto = op.abrir_tapa > 0 or ex > 0
     manuales = v.get("manuales")
     man_panel: Dict[str, list] = {}
+    en_mitades: Dict[str, list] = {}
     man_ids = set()
     con_modelo: set = set()
     if manuales is not None:
         for c in manuales.colocados:
             if c.panel:
                 man_panel.setdefault(c.panel, []).append(c)
+            if abierto and c.modelo:            # cierre de dos mitades: cada una en su panel
+                for q in c.calados:
+                    if q.borde:
+                        en_mitades.setdefault(q.panel, []).append((c, q))
         man_ids = {id(x) for x in manuales.calados + manuales.marcas}
         # lo que dibuja el modelo STEP de un herraje no se dibuja además simplificado
         con_modelo = {id(x) for c in manuales.colocados if c.modelo and c.panel for x in c.calados + c.marcas}
@@ -480,6 +501,8 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         k.marcar(d_c, d_s, p.id, colores_pz.get(p.id, "") if color != "resalte" else "")
         sol_panel = k.solidos[-1]
         fuera = _mul(n, -1)
+        # del panel a la cara de afuera del perfil de cierre (en algunos sistemas la placa va más adentro)
+        s_p = s + max(0.0, sum((col["o"][i] - (X, Y, 0.0)[i] * (n[i] < 0)) * n[i] for i in (0, 1)))
         if col["id"] in op.etiquetas:
             man = [c for c in calados.get(p.id, []) if c.tipo == "manija"]
             ly = (man[0].cy - man[0].alto / 2) / 2 if man else p.alto / 2
@@ -503,7 +526,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             centro_c = _sum(o, _mul(u, c.cx), _mul(vv, c.cy))
             propio = id(c) in man_ids       # los puestos a mano llevan el modelo de su artículo
             if c.borde and k.visible(P_CIERRES) and id(c) not in con_modelo and (propio or _de_reglas(geo, "cierre") is None):
-                _cazoleta_partida(k, geo, o, u, vv, n, c, grupo.startswith("tapa"), col_m(c, P_CIERRES, "cierre"))
+                _cazoleta_partida(k, geo, o, u, vv, n, c, grupo.startswith("tapa"), col_m(c, P_CIERRES, "cierre"), s_p)
             uso_c = {"encastre": "plato", "cazoleta": "cazoleta", "manija": "manija"}.get(c.tipo.split(" ")[0])
             paso_c = P_MANIJAS if uso_c == "manija" else P_RUEDAS
             art = _de_reglas(geo, uso_c) if uso_c and not propio and k.visible(paso_c) else None
@@ -556,10 +579,15 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                     _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y)), u, vv, fuera,
                                     k.color(P_MANIJAS, "herraje"), (m.ancho, m.alto))
             elif art is not None and m.tipo in ("cierre", "bisagra"):
-                # el modelo es la pieza entera: va una sola vez, con la mitad del cuerpo
-                if grupo == "cuerpo" and k.visible(P_CIERRES):
+                # el modelo es la pieza entera: va una sola vez, con la mitad del cuerpo (salvo un cierre
+                # de dos mitades con el case abierto: cada una va en su panel)
+                muesca = calado_partido.de_marca(calados.get(p.id, []), m) if m.tipo == "cierre" else None
+                if muesca is not None and abierto:
+                    if k.visible(P_CIERRES):
+                        _mitad_cierre(k, geo, art, o, u, vv, fuera, muesca, grupo, col_m(m, P_CIERRES, "cierre"), s_p)
+                elif grupo == "cuerpo" and k.visible(P_CIERRES):
                     d = 1 if m.texto == "c1" else -1
-                    dy, saliente = _lugar_cierre(geo, m.tipo, s, calado_partido.de_marca(calados.get(p.id, []), m))
+                    dy, saliente = _lugar_cierre(geo, m.tipo, s_p, muesca)
                     _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y + d * dy), _mul(fuera, saliente)),
                                     u, _mul(vv, d), fuera, col_m(m, P_CIERRES, "cierre"))
             elif art is not None and m.tipo == "cierre_acceso":
@@ -590,9 +618,9 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                       else (m.y - 22 * d, m.y + 14 * d))
                 col_c = col_m(m, P_CIERRES, "cierre")
                 muesca = calado_partido.de_marca(calados.get(p.id, []), m) if m.tipo == "cierre" else None
-                s_m = -8.0 if muesca is not None else s        # adentro de la cazoleta o sobre el perfil
+                s_m = -8.0 if muesca is not None else s_p      # adentro de la cazoleta o sobre el perfil
                 if m.tipo == "bisagra":
-                    _bisagra(k, o, u, vv, n, m.x, ys, d, s, col_c)
+                    _bisagra(k, o, u, vv, n, m.x, ys, d, s_p, col_c)
                 elif grupo == "cuerpo":
                     _cierre_mariposa(k, o, u, vv, n, m.x, ys, s_m, col_c)
                 else:
@@ -605,8 +633,14 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                        geo["pie_d"], geo["pie_d"], geo["pie_h"] + ex * 2.2, k.color(P_RUEDAS, "herraje"),
                        ComponentLayer.BASE_ALU, "Pie")
         if k.visible(P_MANIJAS):
+            for hm_, c in en_mitades.get(p.id, []):
+                art = _de_reglas({"modelos": {"x": dict(datos=hm_.datos, nombre=hm_.nombre)}}, "x")
+                if art is not None:
+                    _mitad_cierre(k, geo, art, o, u, vv, fuera, c, grupo, "resalte" if res_man else "herraje", s_p, hm_.datos)
             for hm_ in man_panel.get(p.id, []):
-                _herraje_manual(k, geo, o, u, vv, n, hm_, "resalte" if res_man else None, ex)
+                if any(hm_ is q for q, _c in en_mitades.get(p.id, [])):
+                    continue
+                _herraje_manual(k, geo, o, u, vv, n, hm_, "resalte" if res_man else None, ex, s_p)
 
     k.giro = None
 
@@ -985,7 +1019,8 @@ def _rect_redondeado(x0: float, y0: float, x1: float, y1: float, r: float, por_e
     return pts
 
 
-def _cazoleta_partida(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec, c, tapa: bool, color: str) -> None:
+def _cazoleta_partida(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec, c, tapa: bool, color: str,
+                      saliente: float) -> None:
     """La mitad de la cazoleta de un cierre de dos mitades (sin modelo 3D): reborde, fondo y paredes,
     desde la muesca hasta la línea de cierre."""
     datos = (geo.get("cierre_datos") or {})
@@ -993,6 +1028,7 @@ def _cazoleta_partida(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec
     d = 1 if c.borde == "y1" else -1
     junta = c.cy + d * (c.alto / 2 + geo["cierre_h_sup" if tapa else "cierre_m_sup"])
     fondo = c.cy - d * c.alto / 2
+    o = _sum(o, _mul(n, -saliente))       # el reborde apoya sobre el perfil y lo tapa
     x0, x1 = c.cx - c.ancho / 2, c.cx + c.ancho / 2
 
     def caja(a0: float, a1: float, b0: float, b1: float, z0: float, z1: float) -> None:
@@ -1007,6 +1043,19 @@ def _cazoleta_partida(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec
     caja(x0 + 1, x0 + 1 + e, fondo + d, junta, 0, prof - e)
     caja(x1 - 1 - e, x1 - 1, fondo + d, junta, 0, prof - e)
     caja(x0 + 1 + e, x1 - 1 - e, fondo + d, fondo + d * (1 + e), 0, prof - e)
+
+
+def _mitad_cierre(k: _Constructor, geo: dict, art, o: Vec, u: Vec, v: Vec, fuera: Vec, c, grupo: str, color: str,
+                  saliente: float, datos: Optional[dict] = None) -> None:
+    """La mitad del modelo de un cierre que va en este panel, ubicada por su muesca `c`."""
+    datos = datos or geo["modelos"]["cierre"]["datos"]
+    tapa = grupo.startswith("tapa")
+    canto = 1 if c.borde == "y1" else -1
+    junta = c.cy + canto * (c.alto / 2 + geo["cierre_h_sup" if tapa else "cierre_m_sup"])
+    d = -canto if tapa else canto           # del cuerpo a la tapa
+    y = junta + d * (float(datos["corte_tapa"]) - float(datos["corte"][1]) / 2)
+    _modelo_en_cara(k, art, _sum(o, _mul(u, c.cx), _mul(v, y), _mul(fuera, saliente)), u, _mul(v, d),
+                    fuera, color, parte="tapa" if tapa else "cuerpo")
 
 
 def _contorno_calado(c) -> List[Tuple[float, float]]:
@@ -1200,7 +1249,7 @@ def _de_reglas(geo: dict, uso: str, rueda: bool = False):
 
 
 def _modelo_en_cara(k: _Constructor, art, centro: Vec, u: Vec, v: Vec, fuera: Vec, color: str,
-                    hueco: Optional[Tuple[float, float]] = None) -> None:
+                    hueco: Optional[Tuple[float, float]] = None, parte: str = "") -> None:
     """Pone el modelo de una regla apoyado en `centro`, con lo alto hacia `v`. Con `hueco` (ancho y
     alto del calado o de la placa) lo gira 90° si hace falta para que el lado largo coincida."""
     import numpy as np
@@ -1213,7 +1262,7 @@ def _modelo_en_cara(k: _Constructor, art, centro: Vec, u: Vec, v: Vec, fuera: Ve
         A = -A
     local = np.eye(4)
     local[:3, 0], local[:3, 1], local[:3, 2], local[:3, 3] = A, B, C, centro
-    k.modelo(mod, orient, local, color, ComponentLayer.BASE_ALU, nombre)
+    k.modelo(mod, orient, local, color, ComponentLayer.BASE_ALU, nombre, parte)
 
 
 def _lugar_cierre(geo: dict, tipo: str, s: float, muesca=None) -> Tuple[float, float]:
@@ -1221,7 +1270,7 @@ def _lugar_cierre(geo: dict, tipo: str, s: float, muesca=None) -> Tuple[float, f
     cuerpo: uno embutido va en su calado; los de superficie, sobre el perfil, centrados en la junta."""
     datos = geo["modelos"][tipo]["datos"]
     if muesca is not None:      # de dos mitades: el calado cruza la junta
-        return geo["cierre_m_alto"] + float(datos["corte_tapa"]) - float(datos["corte"][1]) / 2, 0.0
+        return geo["cierre_m_alto"] + float(datos["corte_tapa"]) - float(datos["corte"][1]) / 2, s     # apoyado sobre el perfil
     if tipo == "cierre" and datos.get("tipo") == "embutido" and datos.get("corte"):
         return -2.0 - float(datos["corte"][1]) / 2, 0.0
     return geo["cierre_m_alto"], s
@@ -1240,7 +1289,8 @@ def _esquinero_modelo(k: _Constructor, geo: dict, ref: str, o: Vec, a: Vec, b: V
     return True
 
 
-def _herraje_con_modelo(k: _Constructor, o: Vec, u: Vec, v: Vec, fuera: Vec, h, color: str, capa: int) -> bool:
+def _herraje_con_modelo(k: _Constructor, o: Vec, u: Vec, v: Vec, fuera: Vec, h, color: str, capa: int,
+                        saliente: float = 0.0) -> bool:
     """El modelo STEP del herraje en su lugar; False si no se pudo cargar (va simplificado)."""
     import numpy as np
     from . import modelos3d, step_leer
@@ -1263,13 +1313,13 @@ def _herraje_con_modelo(k: _Constructor, o: Vec, u: Vec, v: Vec, fuera: Vec, h, 
     cx, cy = h.modelo_centro
     local = np.eye(4)
     local[:3, 0], local[:3, 1], local[:3, 2] = A, B, C
-    local[:3, 3] = _sum(o, _mul(u, cx), _mul(v, cy))
+    local[:3, 3] = _sum(o, _mul(u, cx), _mul(v, cy), _mul(fuera, saliente))
     k.modelo(mod, orient, local, color, capa, h.nombre)
     return True
 
 
 def _herraje_manual(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec, h, resalte: Optional[str],
-                    ex: float) -> None:
+                    ex: float, saliente: float = 0.0) -> None:
     """Herraje puesto a mano que no sale de un calado ni de una marca de cierre: piezas de
     superficie, pies, ruedas, asas de superficie y placas de logo."""
     fuera = _mul(n, -1)
@@ -1278,7 +1328,8 @@ def _herraje_manual(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec, 
     col = resalte or "herraje"
     capa = ComponentLayer.BASE_ALU
     if getattr(h, "modelo", ""):
-        if _herraje_con_modelo(k, o, u, v, fuera, h, resalte or "herraje", capa):
+        if _herraje_con_modelo(k, o, u, v, fuera, h, resalte or "herraje", capa,
+                               saliente if any(c.borde for c in h.calados) else 0.0):
             return
     if h.forma == "rueda":
         d = h.datos
