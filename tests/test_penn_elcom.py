@@ -93,6 +93,7 @@ def test_pagina_del_fabricante():
 @pytest.mark.parametrize("archivo,esperado", [
     ("L905-915K.STEP", "L905/915K"), ("Penn Elcom L905-915K latch.step", "L905/915K"), ("h7149z.stp", "H7149Z"),
     ("W0990_V6.zip", "W0990-V6"), ("Penn Elcom-L905-915 New.STEP", "L905/915Z"), ("C1374-10.step", "C1374/10"), ("C1374.step", "C1374"),
+    ("Penn Elcom-H7165-10-RP.STEP", "H7165-10EZ-RP"), ("Penn Elcom-L904-914.STEP", "L904/914Z"), ("Penn Elcom-H1064.STEP", "H1064Z"),
 ])
 def test_reconoce_el_codigo(archivo, esperado):
     filas = C.filas_actuales()
@@ -108,11 +109,19 @@ def test_reconoce_las_otras_terminaciones():
 def test_detecta_como_va_puesta_la_pieza(tmp_path):
     assert modelos3d.detectar(_malla(tmp_path, CIERRE), True) == ("+Z", 13.0)
     assert modelos3d.detectar(_malla(tmp_path, MANIJA), True) == ("+Z", 14.0)
+    # con la mariposa levantada, que sobresale más que la cubeta, el frente es el mismo
+    assert modelos3d.detectar(_malla(tmp_path, CIERRE + [(-4, -25, 5, 4, 25, 30)]), True) == ("+Z", 13.0)
     # la rueda cuelga hacia -Z: ese es el lado que mira hacia afuera del case
     assert modelos3d.detectar(_malla(tmp_path, RUEDA), False) == ("-Z", 0.0)
     # la misma manija dibujada con otros ejes
     acostada = _girar(MANIJA, (0, 2, 1), (1, -1, 1))
     assert modelos3d.detectar(_malla(tmp_path, acostada), True) == ("-Y", 14.0)
+
+
+@pytest.mark.parametrize("bisagra,giro", [((20, 53), None), ((-53, -20), "180")])
+def test_la_manija_queda_con_la_bisagra_arriba(tmp_path, bisagra, giro):
+    _cargar(tmp_path, H7149Z=MANIJA + [(-80, bisagra[0], 1.2, 80, bisagra[1], 3)])
+    assert next(f for f in C.filas_actuales() if f["ref"] == "H7149Z")["datos"].get("modelo_giro") == giro
 
 
 @pytest.mark.parametrize("orden,signos", [((0, 1, 2), (1, 1, 1)), ((2, 0, 1), (1, 1, 1)), ((0, 1, 2), (-1, -1, 1)),

@@ -36,7 +36,7 @@ from . import step_leer
 
 CARPETA = "modelos_3d"
 FRENTES = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")
-VERSION_CACHE = 2
+VERSION_CACHE = 3
 MAX_TRIANGULOS = 40000      # más que esto no hace falta para ver un herraje
 MAX_LIVIANO = 5000          # para los herrajes que se repiten en el case (8 esquineros, 4 ruedas…)
 
@@ -284,7 +284,17 @@ def detectar(m: step_leer.Malla, embutida: bool) -> Tuple[str, float]:
             borde |= (V[:, i] < lo[i] + 0.01 * tam[i]) | (V[:, i] > hi[i] - 0.01 * tam[i])
         z0, z1 = V[borde, eje].min(), V[borde, eje].max()
         abajo, arriba = float(z0 - lo[eje]), float(hi[eje] - z1)
-        signo, adentro = ("+", abajo) if abajo >= arriba else ("-", arriba)
+        # el lado lo dicen las piezas grandes (el ala y la cubeta): la mariposa o el asa pueden venir
+        # dibujadas levantadas y sobresalir más que la cubeta
+        chapa = np.zeros(len(V), dtype=bool)
+        i = 0
+        for n in m.cortes if sum(m.cortes) == len(V) else [len(V)]:
+            if n:
+                lados = np.ptp(V[i:i + n][:, otros], axis=0)
+                chapa[i:i + n] = borde[i:i + n].any() or bool((lados > 0.5 * tam[otros]).all())
+            i += n
+        hacia_abajo = z0 - V[chapa, eje].min() >= V[chapa, eje].max() - z1
+        signo, adentro = ("+", abajo) if hacia_abajo else ("-", arriba)
         return signo + "XYZ"[eje], round(adentro, 2)
     n, area, centro = _caras(m)
     mejor, frente = -1.0, "+Z"
@@ -322,6 +332,25 @@ def giro_cierre(m: step_leer.Malla, frente: str) -> int:
                         return 0 if tapa_arriba else 180
                     return 90 if tapa_arriba else 270
     return 0
+
+
+def giro_manija(m: step_leer.Malla, frente: str) -> int:
+    """Grados que hay que girar una manija embutida para que el asa cuelgue de la bisagra: la chapa que
+    sujeta el asa cruza casi todo el ancho y va arriba. 0 si el modelo no la trae aparte."""
+    q = (m.vertices @ ejes_frente(frente).T)[:, :2]
+    lo, hi = q.min(axis=0), q.max(axis=0)
+    tam = hi - lo
+    eje = 0 if tam[0] < 0.9 * tam[1] else 1      # la manija es más ancha que alta
+    i = 0
+    for n in m.cortes:
+        a, b = (q[i:i + n].min(axis=0), q[i:i + n].max(axis=0)) if n else (hi, lo)
+        i += n
+        if (b - a)[1 - eje] < 0.7 * tam[1 - eje] or (b - a)[eje] > 0.6 * tam[eje]:
+            continue
+        abajo, arriba = a[eje] - lo[eje] < 0.02 * tam[eje], hi[eje] - b[eje] < 0.02 * tam[eje]
+        if abajo != arriba:
+            return (0 if arriba else 180) if eje == 1 else (90 if arriba else 270)
+    return 0 if eje == 1 else 90
 
 
 def mitad_de_tapa(m: step_leer.Malla, orient: np.ndarray) -> Optional[np.ndarray]:
@@ -366,8 +395,10 @@ def poner_modelo(f: Dict[str, Any], nombre: str, m: step_leer.Malla) -> None:
         return
     frente, adentro = detectar(m, es_embutida(f["categoria"], d))
     d["modelo_frente"] = frente
-    if f["categoria"] == "cierre" and d.get("modelo_giro") is None and giro_cierre(m, frente):
-        d["modelo_giro"] = str(giro_cierre(m, frente))
+    girar = giro_cierre if f["categoria"] == "cierre" else \
+        giro_manija if f["categoria"] == "manija" and es_embutida("manija", d) else None
+    if girar and d.get("modelo_giro") is None and girar(m, frente):
+        d["modelo_giro"] = str(girar(m, frente))
     if adentro > 0 and d.get("modelo_adentro") is None:
         d["modelo_adentro"] = adentro
 
@@ -452,6 +483,7 @@ def problemas(usos: Dict[str, dict]) -> List[str]:
 # ---------------------------------------------------------------------------
 
 _TERMINACION = re.compile(r"(EZ|EK|CH|Z|K|C|S|N|BK)$")
+_TERMINACION_EN_MEDIO = re.compile(r"(?<=\d)(EZ|EK|CH|BK|Z|K)(?=[-/ ]+[A-Z])", re.I)
 MAX_ZIP = 300 * 1024 * 1024     # tamaño descomprimido que se acepta por archivo
 
 
@@ -461,7 +493,9 @@ def codigo(texto: str) -> str:
 
 
 def _sin_terminacion(cod: str) -> str:
-    """El código sin las letras finales del color o el baño (L905915K -> L905915)."""
+    """El código sin las letras del color o el baño, al final o en el medio (L905915K -> L905915,
+    H7165-10EZ-RP -> H716510RP)."""
+    cod = codigo(_TERMINACION_EN_MEDIO.sub("", cod))
     return _TERMINACION.sub("", cod) if re.search(r"\d(EZ|EK|CH|Z|K|C|S|N|BK)$", cod) else cod
 
 
@@ -472,21 +506,22 @@ def reconocer(archivo: str, filas: Iterable[Dict[str, Any]]) -> List[int]:
     if not nombre:
         return []
     codigos = [(i, codigo(f["ref"])) for i, f in enumerate(filas)]
+    bases = {i: _sin_terminacion(f["ref"]) for i, f in enumerate(filas)}
     exactos = [i for i, c in codigos if c == nombre]
-    base = _sin_terminacion(nombre)
+    base = _sin_terminacion(re.sub(r"\.(step|stp|zip)$", "", os.path.basename(archivo), flags=re.I))
     if not exactos:
-        mismos = [i for i, c in codigos if len(c) >= 4 and _sin_terminacion(c) == base]
+        mismos = [i for i, c in codigos if len(c) >= 4 and bases[i] == base]
         if mismos:
             return mismos
         # el código dentro de un nombre más largo («Penn Elcom L905-915K latch»): el más largo
         # (también sin la terminación: el fabricante suele hacer un solo modelo para todos los colores)
-        dentro = [(len(x), i) for i, c in codigos for x in {c, _sin_terminacion(c)} if len(x) >= 5 and x in nombre]
+        dentro = [(len(x), i) for i, c in codigos for x in {c, bases[i]} if len(x) >= 5 and x in nombre]
         if not dentro:
             return []
         largo = max(n for n, _i in dentro)
         exactos = [i for n, i in dentro if n == largo]
-        base = _sin_terminacion(dict(codigos)[exactos[0]])
-    return exactos + [i for i, c in codigos if i not in exactos and len(c) >= 4 and _sin_terminacion(c) == base]
+        base = bases[exactos[0]]
+    return exactos + [i for i, c in codigos if i not in exactos and len(c) >= 4 and bases[i] == base]
 
 
 @dataclass

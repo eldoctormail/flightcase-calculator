@@ -57,6 +57,48 @@ def test_ensamble_y_unidades():
     assert pulg.malla().escala == pytest.approx(25.4)
 
 
+def test_ensamble_con_el_conjunto_primero(tmp_path):
+    """SolidWorks anota cada relación al revés que OpenCASCADE: primero el conjunto y después la pieza."""
+    texto = (DATOS / "ensamble.step").read_text()
+    igual = step_leer.leer(str(DATOS / "ensamble.step")).malla()
+    dado, n = re.subn(r"(REPRESENTATION_RELATIONSHIP\('','',)(#\d+),(#\d+)", r"\1\3,\2", texto)
+    dado, k = re.subn(r"(ITEM_DEFINED_TRANSFORMATION\('','',)(#\d+),(#\d+)", r"\1\3,\2", dado)
+    assert n >= 2 and k >= 2
+    (tmp_path / "sw.step").write_text(dado)
+    m = step_leer.leer(str(tmp_path / "sw.step")).malla()
+    assert np.allclose(m.caja, igual.caja, atol=1e-6)
+
+
+MEDIA_ESFERA = """ISO-10303-21;
+HEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));ENDSEC;
+DATA;
+#1=CARTESIAN_POINT('',(0.,0.,0.));#2=DIRECTION('',(0.,0.,1.));#3=DIRECTION('',(1.,0.,0.));
+#4=AXIS2_PLACEMENT_3D('',#1,#2,#3);
+#5=CARTESIAN_POINT('',(10.,0.,0.));#6=VERTEX_POINT('',#5);#7=CIRCLE('',#4,10.);
+#8=EDGE_CURVE('',#6,#6,#7,.T.);#9=ORIENTED_EDGE('',*,*,#8,.T.);#10=ORIENTED_EDGE('',*,*,#8,.F.);
+#11=EDGE_LOOP('',(#9));#12=FACE_OUTER_BOUND('',#11,.T.);#13=EDGE_LOOP('',(#10));#14=FACE_OUTER_BOUND('',#13,.T.);
+#15=SPHERICAL_SURFACE('',#4,10.);#16=PLANE('',#4);
+#17=ADVANCED_FACE('',(#12),#15,.T.);#18=ADVANCED_FACE('',(#14),#16,.F.);
+#19=CLOSED_SHELL('',(#17,#18));#20=MANIFOLD_SOLID_BREP('',#19);
+#21=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+#22=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));
+#23=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#21,#22))REPRESENTATION_CONTEXT('',''));
+#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#4,#20),#23);
+ENDSEC;
+END-ISO-10303-21;
+"""
+
+
+def test_casquete_con_un_solo_borde(tmp_path):
+    """Una bola cortada (la de un esquinero) tiene por borde sólo la circunferencia: se cierra en el polo."""
+    (tmp_path / "media.step").write_text(MEDIA_ESFERA)
+    m = step_leer.leer(str(tmp_path / "media.step")).malla()
+    assert not m.avisos
+    lo, hi = m.caja
+    assert np.allclose(lo, [-10, -10, 0], atol=0.6) and np.allclose(hi, [10, 10, 10], atol=0.6)
+    assert _vol_area(m)[0] == pytest.approx(2 / 3 * np.pi * 1000, rel=0.05)
+
+
 def test_aristas_sin_costuras():
     m = step_leer.leer(CAJA).malla()
     # 12 aristas de la caja + 2 círculos del agujero + las de los filetes; ninguna costura del cilindro

@@ -586,10 +586,33 @@ def _nudos(mults: Sequence[float], knots: Sequence[float]) -> np.ndarray:
     return np.asarray(out, dtype=float)
 
 
+def _base_juntas(k: np.ndarray, p: int, n: int, x: np.ndarray) -> np.ndarray:
+    """Lo mismo que _base para muchos puntos a la vez."""
+    span = np.clip(np.searchsorted(k, x, side="right") - 1, p, n - 1)
+    N = np.zeros((len(x), p + 1))
+    N[:, 0] = 1.0
+    izq, der = np.zeros((p + 1, len(x))), np.zeros((p + 1, len(x)))
+    for j in range(1, p + 1):
+        izq[j] = x - k[span + 1 - j]
+        der[j] = k[span + j] - x
+        guardado = np.zeros(len(x))
+        for r in range(j):
+            den = der[r + 1] + izq[j - r]
+            tmp = np.divide(N[:, r], den, out=np.zeros(len(x)), where=den != 0)
+            N[:, r] = guardado + der[r + 1] * tmp
+            guardado = izq[j - r] * tmp
+        N[:, j] = guardado
+    out = np.zeros((len(x), n))
+    np.put_along_axis(out, (span - p)[:, None] + np.arange(p + 1), N, axis=1)
+    return out
+
+
 def _base(nudos: np.ndarray, p: int, n: int, t: np.ndarray) -> np.ndarray:
     """Funciones base N_{i,p}(t) (len(t) x n), con el algoritmo A2.2 de «The NURBS Book»."""
     k = nudos.tolist()
     t0, t1 = k[p], k[n]
+    if np.size(t) > 6:
+        return _base_juntas(np.asarray(nudos, dtype=float), p, n, np.clip(np.asarray(t, dtype=float).ravel(), t0, t1))
     ts = np.atleast_1d(np.asarray(t, dtype=float)).tolist()
     out = np.zeros((len(ts), n))
     izq = [0.0] * (p + 1)
@@ -740,6 +763,14 @@ class Superficie:
         q = self.pt(uu, vv)
         return _unit(np.cross(q[1] - q[0], q[3] - q[2]))
 
+    def normales(self, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+        """Las normales en varios puntos (sin normalizar si se calculan juntas)."""
+        if type(self).normal is not Superficie.normal:
+            return np.array([self.normal(float(a), float(b)) for a, b in zip(u, v)])
+        h, n = 1e-5, len(u)
+        q = self.pt(np.concatenate([u - h, u + h, u, u]), np.concatenate([v, v, v - h, v + h]))
+        return np.cross(q[n:2 * n] - q[:n], q[3 * n:] - q[2 * n:3 * n])
+
 
 class Plano(Superficie):
     plana = True
@@ -824,9 +855,14 @@ class BSplineSup(Superficie):
         Bu = _base(self.ku, self.gu, nu, u)       # (m, nu)
         Bv = _base(self.kv, self.gv, nv, v)       # (m, nv)
         if self.w is None:
-            return np.einsum("mi,mj,ijk->mk", Bu, Bv, self.c)
-        W = np.einsum("mi,mj,ij->m", Bu, Bv, self.w)
-        return np.einsum("mi,mj,ij,ijk->mk", Bu, Bv, self.w, self.c) / W[:, None]
+            return self._mezcla(Bu, Bv, self.c)
+        q = self._mezcla(Bu, Bv, np.concatenate([self.c * self.w[:, :, None], self.w[:, :, None]], axis=2))
+        return q[:, :3] / q[:, 3:]
+
+    @staticmethod
+    def _mezcla(Bu: np.ndarray, Bv: np.ndarray, c: np.ndarray) -> np.ndarray:
+        nu, nv, k = c.shape
+        return np.matmul(Bv[:, None, :], (Bu @ c.reshape(nu, nv * k)).reshape(-1, nv, k))[:, 0, :]
 
     def uv(self, p):
         if self._malla is None:
@@ -904,6 +940,36 @@ class Barrido(Superficie):
         e1 = _unit(c)
         e2 = np.cross(self.d, e1)
         return math.atan2(float(radp @ e2), float(radp @ e1)), v
+
+
+def _polo(sup: Superficie, borde: np.ndarray, hacia_mas: bool, k: int = 0) -> Optional[float]:
+    """El v (o el u, si la vuelta es en v: k = 1) donde una superficie de revolución se cierra en un punto, del lado que cubre una cara cuyo
+    único borde da toda la vuelta (`hacia_mas`: hacia los v mayores que el borde). None si no hay."""
+    v = float(borde[:, 1 - k].mean())
+    if k == 1 and not isinstance(sup, BSplineSup):
+        return None
+    if isinstance(sup, Revolucion):
+        if sup.tipo == "esfera":
+            return math.pi / 2 if hacia_mas else -math.pi / 2
+        if sup.tipo == "cono" and abs(math.tan(sup.ang)) > 1e-9:
+            return -sup.r / math.tan(sup.ang)
+        return None
+    if isinstance(sup, Barrido) and sup.tipo == "rev":
+        ts, P = sup._muestras()
+        rel = P - sup.o
+        radio = np.linalg.norm(rel - (rel @ sup.d)[:, None] * sup.d, axis=1)
+        polos = [float(t) for i, t in enumerate(ts) if radio[i] < 1e-3 * max(float(radio.max()), 1e-12)
+                 and radio[i] <= radio[max(i - 1, 0)] and radio[i] <= radio[min(i + 1, len(ts) - 1)]]
+    elif isinstance(sup, BSplineSup):
+        vuelta, w0, w1 = ((sup.u0, sup.u1), sup.v0, sup.v1) if k == 0 else ((sup.v0, sup.v1), sup.u0, sup.u1)
+        us = np.linspace(*vuelta, 9)
+        ancho = [float(np.ptp(sup.pt(*((us, np.full(9, w)) if k == 0 else (np.full(9, w), us))), axis=0).max())
+                 for w in (w0, v, w1)]
+        polos = [w for w, a in ((w0, ancho[0]), (w1, ancho[2])) if a < 1e-3 * max(ancho[1], 1e-12)]
+    else:
+        return None
+    de_su_lado = [t for t in polos if (t > v) == hacia_mas]
+    return min(de_su_lado or polos, key=lambda t: abs(t - v), default=None)
 
 
 class Desplazada(Superficie):
@@ -1397,10 +1463,26 @@ class ModeloStep:
                 uv = np.vstack([a1, a1[:1] + e_k, a2[:1] + e_k, a2[::-1]])
                 cerrados.insert(0, (pts, uv, 0))
             else:
-                self._no("cara de revolución completa con un solo borde")
-                # se hace igual: el lazo y el segmento del período
                 l, a, _ = abiertos[0]
-                cerrados.insert(0, (l, a, 0))
+                sentido = 1.0 if a[-1, k] > a[0, k] else -1.0
+                polo = _polo(sup, a, ((sentido > 0) == mismo) == (k == 0), k) if len(abiertos) == 1 else None
+                if polo is None:
+                    self._no("cara de revolución completa con un solo borde")
+                    # se hace igual: el lazo y el segmento del período
+                    cerrados.insert(0, (l, a, 0))
+                else:       # casquete o punta: del borde al polo y de vuelta por la costura
+                    vuelta_k = sentido * per * np.eye(2)[k]
+                    # la costura sale del punto del borde más cercano al polo, para no cruzarlo
+                    i0 = int(np.argmin(np.abs(a[:, 1 - k] - polo)))
+                    l = l[i0:] + l[:i0]
+                    a = np.vstack([a[i0:], a[:i0] + vuelta_k])
+                    ida = np.repeat(a[:1] + vuelta_k, 9, axis=0)
+                    ida[:, 1 - k] = np.linspace(a[0, 1 - k], polo, 9)
+                    vuelta_ = ida[:0:-1] - vuelta_k
+                    uv = np.vstack([a, ida, vuelta_])
+                    costura = list(sup.pt(ida[:, 0], ida[:, 1]))
+                    costura[0] = l[0]
+                    cerrados.insert(0, (l + costura + costura[:0:-1], uv, 0))
         self._triangular_lazos(sup, cerrados, mismo, V, T)
 
     def _triangular_lazos(self, sup: Superficie, cerrados: list, mismo: bool, V: List[np.ndarray],
@@ -1438,25 +1520,12 @@ class ModeloStep:
         V.extend(pts_todos)
         uv_de: Dict[int, np.ndarray] = {base + i: uv_todos[i] for i in range(len(uv_todos))}
         medios: Dict[Tuple[int, int], int] = {}
-
-        def medio(a: int, b: int) -> int:
-            clave = (min(a, b), max(a, b))
-            if clave not in medios:
-                m = (uv_de[a] + uv_de[b]) / 2
-                V.append(sup.pt(np.array([m[0]]), np.array([m[1]]))[0])
-                uv_de[len(V) - 1] = m
-                medios[clave] = len(V) - 1
-            return medios[clave]
-
         desvio: Dict[Tuple[int, int], float] = {}
+        lado = lambda x, y: (x, y) if x < y else (y, x)
 
-        def dev(x: int, y: int) -> float:
-            clave = (min(x, y), max(x, y))
-            if clave not in desvio:
-                mm = (uv_de[x] + uv_de[y]) / 2
-                qq = sup.pt(np.array([mm[0]]), np.array([mm[1]]))[0]
-                desvio[clave] = float(np.linalg.norm(qq - (V[x] + V[y]) / 2))
-            return desvio[clave]
+        def puntos(q: List[np.ndarray]) -> np.ndarray:
+            q = np.array(q)
+            return sup.pt(q[:, 0], q[:, 1])
 
         # los lados del borde vienen de las aristas: no se parten (pueden estar un poco fuera
         # de la superficie, según la tolerancia del programa que hizo el STEP)
@@ -1470,35 +1539,69 @@ class ModeloStep:
             k0 += n
         for clave in borde:
             desvio[clave] = 0.0
-        # se parte el lado que más se aparta de la superficie, hasta que ninguno se aparte
-        pila = [(base + a, base + b, base + c, 0) for a, b, c in tris]
-        while pila:
-            a, b, c, prof = pila.pop()
-            if prof < 16 and len(T) < 60000:
-                lados = ((dev(a, b), 0), (dev(b, c), 1), (dev(c, a), 2))
-                err, cual = max(lados)
-                if err <= self.tol:
-                    mc = (uv_de[a] + uv_de[b] + uv_de[c]) / 3
-                    q = sup.pt(np.array([mc[0]]), np.array([mc[1]]))[0]
-                    if float(np.linalg.norm(q - (V[a] + V[b] + V[c]) / 3)) > self.tol:
-                        abc = (a, b, c)
-                        libres = [i for i in range(3) if (min(abc[i], abc[(i + 1) % 3]), max(abc[i], abc[(i + 1) % 3]))
-                                  not in borde]
-                        if libres:      # se parte el lado más largo que no sea del borde
-                            err = 2 * self.tol
-                            cual = max(libres, key=lambda i: float(np.linalg.norm(V[abc[i]] - V[abc[(i + 1) % 3]])))
+        # se parte el lado que más se aparta de la superficie, hasta que ninguno se aparte; de a una
+        # tanda por nivel, para calcular juntos todos los puntos de la superficie
+        nivel = [(base + a, base + b, base + c) for a, b, c in tris]
+        prof = 0
+        # una rosca puede no terminar nunca de acercarse: hasta ahí llega (es del tamaño de la tolerancia)
+        n_t, tope = len(T), 3000 + 6 * len(uv_todos)
+        while nivel:
+            if prof >= 16 or len(T) - n_t + len(nivel) > tope:
+                self._agregar_tris(sup, mismo, V, T, nivel, uv_de)
+                break
+            prof += 1
+            faltan = list({lado(x, y) for a, b, c in nivel for x, y in ((a, b), (b, c), (c, a))} - desvio.keys())
+            if faltan:
+                q = puntos([(uv_de[x] + uv_de[y]) / 2 for x, y in faltan])
+                d = np.linalg.norm(q - np.array([(V[x] + V[y]) / 2 for x, y in faltan]), axis=1)
+                desvio.update(zip(faltan, d.tolist()))
+            partir: List[Tuple[Tuple[int, int, int], int]] = []
+            listos = []
+            for tri in nivel:
+                a, b, c = tri
+                err, cual = max((desvio[lado(a, b)], 0), (desvio[lado(b, c)], 1), (desvio[lado(c, a)], 2))
                 if err > self.tol:
-                    if cual == 0:
-                        m = medio(a, b)
-                        pila += [(a, m, c, prof + 1), (m, b, c, prof + 1)]
-                    elif cual == 1:
-                        m = medio(b, c)
-                        pila += [(a, b, m, prof + 1), (a, m, c, prof + 1)]
+                    partir.append((tri, cual))
+                else:
+                    listos.append(tri)
+            if listos:          # los lados están bien: falta ver el centro
+                q = puntos([(uv_de[a] + uv_de[b] + uv_de[c]) / 3 for a, b, c in listos])
+                d = np.linalg.norm(q - np.array([(V[a] + V[b] + V[c]) / 3 for a, b, c in listos]), axis=1).tolist()
+                quedan = []
+                for tri, lejos in zip(listos, d):
+                    libres = [i for i in range(3) if lado(tri[i], tri[(i + 1) % 3]) not in borde] if lejos > self.tol else []
+                    if libres:      # se parte el lado más largo que no sea del borde
+                        partir.append((tri, max(libres, key=lambda i: float(np.linalg.norm(V[tri[i]] - V[tri[(i + 1) % 3]])))))
                     else:
-                        m = medio(c, a)
-                        pila += [(a, b, m, prof + 1), (m, b, c, prof + 1)]
-                    continue
-            self._agregar_tri(sup, mismo, V, T, a, b, c, (uv_de[a] + uv_de[b] + uv_de[c]) / 3)
+                        quedan.append(tri)
+                self._agregar_tris(sup, mismo, V, T, quedan, uv_de)
+            nuevos = list(dict.fromkeys(k for tri, i in partir if (k := lado(tri[i], tri[(i + 1) % 3])) not in medios))
+            if nuevos:
+                uvm = [(uv_de[x] + uv_de[y]) / 2 for x, y in nuevos]
+                for k, m, p in zip(nuevos, uvm, puntos(uvm)):
+                    medios[k] = len(V)
+                    uv_de[len(V)] = m
+                    V.append(p)
+            nivel = []
+            for tri, i in partir:
+                a, b, c = tri[i], tri[(i + 1) % 3], tri[(i + 2) % 3]
+                m = medios[lado(a, b)]
+                nivel += [(a, m, c), (m, b, c)]
+
+    def _agregar_tris(self, sup: Superficie, mismo: bool, V: List[np.ndarray], T: List[Tuple[int, int, int]],
+                      tris: List[Tuple[int, int, int]], uv_de: Dict[int, np.ndarray]) -> None:
+        """Agrega varios triángulos de una superficie curva, girando hacia afuera."""
+        if not tris:
+            return
+        ia = np.array(tris)
+        P = np.array([[V[i] for i in t] for t in tris])
+        n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+        bien = np.einsum("ij,ij->i", n, n) >= 1e-24
+        uv = np.array([[uv_de[i] for i in t] for t in tris]).mean(axis=1)
+        hacia = np.einsum("ij,ij->i", n, sup.normales(uv[:, 0], uv[:, 1])) > 0
+        for (a, b, c), ok, h in zip(ia.tolist(), bien.tolist(), hacia.tolist()):
+            if ok:
+                T.append((a, b, c) if h == mismo else (a, c, b))
 
     def _agregar_tri(self, sup: Superficie, mismo: bool, V: List[np.ndarray], T: List[Tuple[int, int, int]],
                      a: int, b: int, c: int, uv: Optional[np.ndarray]) -> None:
@@ -1540,6 +1643,29 @@ class ModeloStep:
                 if (e.tipo.endswith("REPRESENTATION") and e.tipo.endswith("SHAPE_REPRESENTATION"))
                 or any(p.endswith("SHAPE_REPRESENTATION") for p in e.partes)}
 
+    def _ensambles(self) -> Dict[int, Tuple[int, int]]:
+        """{relación: (representación del conjunto, representación de la pieza)} según la estructura del
+        producto. Hace falta porque no todos los programas ponen la pieza primero en la relación."""
+        de_producto: Dict[int, int] = {}        # definición del producto -> su representación
+        for e in self.e.values():
+            if e.tipo == "SHAPE_DEFINITION_REPRESENTATION" and all(isinstance(a, Ref) for a in e.args[:2]):
+                pds = self.e.get(int(e.args[0]))
+                if pds is not None and len(pds.args) > 2 and isinstance(pds.args[2], Ref):
+                    de_producto[int(pds.args[2])] = int(e.args[1])
+        out: Dict[int, Tuple[int, int]] = {}
+        for e in self.e.values():
+            if e.tipo != "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION" or not all(isinstance(a, Ref) for a in e.args[:2]):
+                continue
+            pds = self.e.get(int(e.args[1]))
+            uso = self.e.get(int(pds.args[2])) if pds is not None and len(pds.args) > 2 and isinstance(pds.args[2], Ref) else None
+            if uso is None or uso.tipo != "NEXT_ASSEMBLY_USAGE_OCCURRENCE" or len(uso.args) < 5 or \
+                    not all(isinstance(a, Ref) for a in uso.args[3:5]):
+                continue
+            conjunto, pieza = (de_producto.get(int(a)) for a in uso.args[3:5])
+            if conjunto is not None and pieza is not None:
+                out[int(e.args[0])] = (conjunto, pieza)
+        return out
+
     def solidos_ubicados(self) -> List[Tuple[int, np.ndarray]]:
         """(id del sólido, matriz 4x4 en unidades del archivo) de cada pieza del modelo, con las
         ubicaciones del ensamble aplicadas."""
@@ -1548,7 +1674,8 @@ class ModeloStep:
         con_solidos = {i for i, r in reps.items()
                        if any(isinstance(it, Ref) and int(it) in self.e and self.e[int(it)].tipo in SOLIDOS
                               for it in self._items_rep(r))}
-        for e in self.e.values():
+        ensambles = self._ensambles()
+        for eid, e in self.e.items():
             rr = e.parte("REPRESENTATION_RELATIONSHIP")
             if rr is None:
                 if e.tipo in ("SHAPE_REPRESENTATION_RELATIONSHIP", "REPRESENTATION_RELATIONSHIP"):
@@ -1565,6 +1692,8 @@ class ModeloStep:
                     m = self.matriz_ejes(idt.args[3]) @ np.linalg.inv(self.matriz_ejes(idt.args[2]))
                 else:
                     m = np.eye(4)
+                if ensambles.get(eid) == (r1, r2):      # SolidWorks: primero el conjunto y después la pieza
+                    r1, r2, m = r2, r1, np.linalg.inv(m)
                 padres.setdefault(r1, []).append((r2, m))
             else:
                 # sin ubicación: une la representación de la forma con la de los sólidos
