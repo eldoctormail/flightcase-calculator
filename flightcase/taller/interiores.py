@@ -190,10 +190,6 @@ def espacio_util(ctx: Dict[str, Any]) -> Tuple[Caja, Caja, int, int]:
     return total, cuerpo, 2, 1
 
 
-def _plano_cierre(cuerpo: Caja, eje: int, signo: int) -> float:
-    return cuerpo.hi(eje) if signo > 0 else cuerpo.lo(eje)
-
-
 # ---------------------------------------------------------------------------
 # Cálculo
 # ---------------------------------------------------------------------------

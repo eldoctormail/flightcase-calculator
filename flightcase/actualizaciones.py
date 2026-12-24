@@ -23,6 +23,7 @@ quita la marca de cuarentena a la app nueva en macOS por las dudas.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -56,6 +57,7 @@ class Novedad:
     archivo: str = ""       # nombre del instalador para este sistema ("" si no hay)
     url: str = ""
     tamano: int = 0         # bytes
+    huella: str = ""        # sha256 que publica GitHub del instalador ("" si no la da)
 
     @property
     def instalable(self) -> bool:
@@ -114,6 +116,8 @@ def novedad_desde_release(release: dict, sistema: str = sys.platform, maquina: O
         for a in release.get("assets") or []:
             if a.get("name", "").endswith(sufijo) and a.get("state", "uploaded") == "uploaded":
                 n.archivo, n.url, n.tamano = a["name"], a["browser_download_url"], int(a.get("size") or 0)
+                digest = str(a.get("digest") or "")
+                n.huella = digest[7:].lower() if digest.lower().startswith("sha256:") else ""
                 break
     return n
 
@@ -180,16 +184,21 @@ def descargar(n: Novedad, carpeta: Optional[Path] = None,
         with _abrir(n.url, timeout) as r, open(parcial, "wb") as f:
             total = int(r.headers.get("Content-Length") or n.tamano or 0)
             bajado = 0
+            sha = hashlib.sha256()
             while True:
                 bloque = r.read(256 * 1024)
                 if not bloque:
                     break
                 f.write(bloque)
+                sha.update(bloque)
                 bajado += len(bloque)
                 if progreso and progreso(bajado, total) is False:
                     raise ErrorActualizacion("Descarga cancelada.")
         if total and bajado != total:
             raise ErrorActualizacion(f"La descarga quedó incompleta ({bajado} de {total} bytes).")
+        if n.huella and sha.hexdigest() != n.huella:
+            raise ErrorActualizacion("El instalador descargado no coincide con el publicado en GitHub "
+                                     "(la descarga se dañó). Probá de nuevo.")
         os.replace(parcial, destino)
         return destino
     except ErrorActualizacion:

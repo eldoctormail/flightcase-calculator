@@ -133,6 +133,7 @@ class PlacasWidget(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._res = None
+        self.antes_de_guardar = lambda: True    # el Taller controla que no haya un dato mal cargado
         self._pendiente = False
         self.placas: List[Dict[str, Any]] = []
         self.piezas: List[Dict[str, Any]] = []
@@ -221,6 +222,8 @@ class PlacasWidget(QWidget):
 
     # -------------------------------------------------------------- archivos
     def guardar(self, carpeta: Optional[str] = None) -> List[str]:
+        if not self.antes_de_guardar():
+            return []
         if self._pendiente or not self.placas:
             self.actualizar()
         if not self.placas:
@@ -235,6 +238,8 @@ class PlacasWidget(QWidget):
         with open(ruta_csv, "w", newline="", encoding="utf-8-sig") as f:
             csv.writer(f, delimiter=";").writerows(P.filas_csv(self.placas))
         rutas.append(ruta_csv)
+        from ...taller.produccion import SOLO_PLACAS, apartar_anteriores
+        apartar_anteriores(carpeta, rutas, SOLO_PLACAS)      # las de otra vez, a la carpeta «anteriores»
         if self.isVisible():
             QMessageBox.information(self, "Placas", f"Se guardaron {len(rutas) - 1} DXF y placas.csv en:\n"
                                                     f"{os.path.join(carpeta, 'placas')}")

@@ -18,6 +18,7 @@ from ..paths import bundled_resource
 from . import materiales as _mat
 from . import piezas as _piezas
 
+DESPUNTE_BARRA = 20.0  # lo que se descarta de cada barra para emparejar las puntas (cortar_barras)
 TRAMO_MINIMO = 30.0  # tramos de perfil más cortos se omiten (el esquinero llega al cierre)
 
 
@@ -193,6 +194,16 @@ def _pos_n(L: float, n: int, margen: float) -> List[float]:
     return [margen + i * (L - 2 * margen) / (n - 1) for i in range(n)]
 
 
+def tornillos_marco(L: float) -> List[float]:
+    """Posiciones de los tornillos en un tramo del marco de la base suelta: cada 150 mm, a 20 de las puntas."""
+    if L < TRAMO_MINIMO:
+        return []
+    if L < 80:
+        return [L / 2]
+    n = math.floor(L / 150) + 2
+    return [20 + (L - 40) * i / (n - 1) for i in range(n)]
+
+
 # parámetros que son cantidades (van sin decimales)
 ENTEROS = {"tapas", "pleg_cierres_esquina", "acceso_cierres_n", "cantidad_cases", "manijas_n", "cierres_frente_n",
            "cierres_lateral_n", "ruedas", "rueda_frenos", "rueda_fijas", "cazoleta_remaches", "bandeja_soportes", "encastre_remaches",
@@ -203,6 +214,7 @@ def calcular(params: Optional[Dict[str, Any]] = None, catalogo: Optional[Catalog
     P = parametros_por_defecto()
     if params:
         P.update(params)
+    _revisar_filas(P)
     # ---- fórmulas (formulas.py): medidas calculadas a partir de otras; no está en flightcase.scad ----
     from . import formulas as _formulas
     _fx = _formulas.aplicar(P, parametros_por_defecto(), ENTEROS)
@@ -222,7 +234,27 @@ def calcular(params: Optional[Dict[str, Any]] = None, catalogo: Optional[Catalog
     res.valores["dxf_capas"] = list(P.get("dxf_capas") or [])
     res.avisos[:0] = _fx.avisos
     res.avisos += _mi.avisos_paso(P, cat)
+    from .control import avisos_control
+    res.avisos += avisos_control(res)
     return res
+
+
+# listas que se cargan por filas: (nombre para el aviso, datos obligatorios, columnas que son números)
+_FILAS = {"piezas_extra": ("Piezas extra", ("nombre", "ancho", "alto", "espesor"), (1, 2, 3, 4)),
+          "bandejas": ("Bandejas", ("ancho", "fondo", "altura"), (0, 1, 2, 3))}
+
+
+def _revisar_filas(P: Dict[str, Any]) -> None:
+    """Una fila incompleta dice cuál es y qué le falta (si no, daba «list index out of range»)."""
+    for clave, (titulo, datos, numeros) in _FILAS.items():
+        for i, f in enumerate(P.get(clave) or [], 1):
+            if not isinstance(f, (list, tuple)) or len(f) < len(datos):
+                falta = ", ".join(datos[len(f):] if isinstance(f, (list, tuple)) else datos)
+                raise ValueError(f"{titulo}, fila {i}: falta {falta} (cada fila lleva {', '.join(datos)}).")
+            for k in numeros:
+                if k < len(f) and (isinstance(f[k], bool) or not isinstance(f[k], (int, float))):
+                    dato = datos[k] if k < len(datos) else ("cantidad" if clave == "piezas_extra" else "espesor")
+                    raise ValueError(f"{titulo}, fila {i}: {dato} tiene que ser un número («{f[k]}»).")
 
 
 def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
@@ -549,10 +581,40 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     _man_cy = h_pared_cuerpo / 2 if (_2t or _acost) else h_pared_cuerpo - manija_centro_desde_arriba
     _man_cx0 = _man_w_panel / 2
     _man_n = max(1, min(2, manijas_n))
+    _man_largo = _man_hl if _acost else _man_wl      # lo que ocupa cada manija a lo largo de la fila
     if manija_sep > 0:
         _man_sep = manija_sep
     else:
-        _man_sep = max(h_pared_cuerpo / 3, _man_hl + 60) if _acost else max(_man_w_panel / 3, _man_wl + 60)
+        _man_sep = max((h_pared_cuerpo if _acost else _man_w_panel) / 3, _man_largo + 60)
+    _man_aviso = ""
+    # pared muy baja: la manija no entra a lo alto pero sí girada 90°
+    if manijas and _man_hl > h_pared_cuerpo - 20 and _man_wl <= h_pared_cuerpo - 20 \
+            and _man_hl <= _man_w_panel - 20:
+        _man_wl, _man_hl = _man_hl, _man_wl
+        _man_cy = h_pared_cuerpo / 2
+        if _acost:
+            _man_n = 1
+        _man_aviso = "La manija va girada 90°: en la otra posición no entra en la placa."
+    elif manijas and _man_hl <= h_pared_cuerpo - 20 and not (_2t or _acost) \
+            and (_man_cy - _man_hl / 2 < 0 or _man_cy + _man_hl / 2 > h_pared_cuerpo):
+        # manija_centro_desde_arriba la deja afuera pero entra: va al medio de lo que queda libre
+        _man_cy = (_ala_arista + h_pared_cuerpo - (cierre_m_alto - cierre_m_sup)) / 2
+        _man_aviso = s("La manija se corrió para que entre en la placa: su centro queda a ", h_pared_cuerpo - _man_cy,
+                       " mm del borde de arriba (manija_centro_desde_arriba pide ", manija_centro_desde_arriba, ").")
+    # dos manijas que con la separación automática se salen de la placa: se juntan lo que haga falta
+    # y, si ni así entran, va una sola (flightcase.scad las deja afuera)
+    if manijas and _man_n == 2 and manija_sep <= 0:
+        _man_fila = h_pared_cuerpo if _acost else _man_w_panel
+        if _man_sep + _man_largo > _man_fila:
+            _man_borde = (cierre_m_alto - cierre_m_sup if _2t and _acost else _ala_arista) + 10
+            _man_max = _man_fila - 2 * _man_borde - _man_largo
+            if _man_max >= _man_largo + 20:
+                _man_sep = _man_max
+                _man_aviso += (" " if _man_aviso else "") + s("Las dos manijas de cada lado se juntaron a ", _man_sep, " mm entre centros para que entren en la placa.")
+            else:
+                _man_n = 1
+                _man_aviso += (" " if _man_aviso else "") + s("Dos manijas por lado no entran en la placa (", _man_fila, " mm): se pone una sola en cada lado. "
+                               "Para llevar dos hace falta un cuerpo más grande o manijas más chicas.")
 
     def _man_pos(p):
         if _fr and _man_lugar == "laterales":
@@ -835,9 +897,11 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
                   dict(x0=0, x1=_marco_ala, y0=_my0, y1=_my0 + _mly, borde="x0"),
                   dict(x0=_bx - _marco_ala, x1=_bx, y0=_my0, y1=_my0 + _mly, borde="x1")]
         _perfil_marco = cat.nombre(ref_angulo) if ce(ref_angulo) else s("Ángulo ", _marco_ala, "x", _marco_ala, "x", _marco_esp)
-        perfiles.append(Perfil(_perfil_marco, "Marco de la base suelta, a lo ancho", _mlx, 2, "recto", ref_angulo))
-        perfiles.append(Perfil(_perfil_marco, "Marco de la base suelta, a lo profundo", _mly, 2, "recto", ref_angulo))
-        _marco_tornillos = 2 * (math.floor(_mlx / 150) + 2) + 2 * (math.floor(_mly / 150) + 2)
+        _marco = [tr for tr in _marco if (_mlx if tr["borde"] in ("y0", "y1") else _mly) >= TRAMO_MINIMO]
+        for _txt, _ml in (("a lo ancho", _mlx), ("a lo profundo", _mly)):
+            if _ml >= TRAMO_MINIMO:
+                perfiles.append(Perfil(_perfil_marco, "Marco de la base suelta, " + _txt, _ml, 2, "recto", ref_angulo))
+        _marco_tornillos = 2 * len(tornillos_marco(_mlx)) + 2 * len(tornillos_marco(_mly))
     _espuma_area = 2 * (E_int_ancho * E_int_prof + E_int_ancho * (E_int_alto_cuerpo + E_int_alto_tapa)
                         + E_int_prof * (E_int_alto_cuerpo + E_int_alto_tapa)) / 1e6
     _espuma_planchas = math.ceil(_espuma_area * 1.2 / 2)
@@ -1080,7 +1144,9 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
                                    or ruedas_base[0][0] + E_rueda_placa[0] / 2 > ruedas_base[2][0] - E_rueda_placa[0] / 2
                                    or ruedas_base[0][1] + E_rueda_placa[1] / 2 > ruedas_base[1][1] - E_rueda_placa[1] / 2):
         A.append("Las placas de rueda no entran en el piso del cuerpo: usá ruedas con placa más chica o un cuerpo más grande.")
-    if manijas and _man_n == 2 and (_man_sep < _man_hl + 20 if _acost else _man_sep < _man_wl + 20):
+    if _man_aviso:
+        A.append(_man_aviso)
+    if manijas and _man_n == 2 and _man_sep < _man_largo + 20:
         A.append("Las dos manijas quedan muy juntas: aumentá manija_sep.")
     if _hib and extremos_cubren:
         A.append("Con perfil híbrido los extremos no pueden tapar las paredes: se ignora extremos_cubren.")
@@ -1110,8 +1176,10 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     for _k in _mat.claves_desconocidas(P, paneles):
         A.append(s("Material por panel: \"", _k, "\" no es un panel de este case; esa fila no se usa."))
     for p in perfiles:
-        if p.largo > barra_largo - 2 * sierra_kerf:
-            A.append(s("El tramo ", p.nombre, " de ", p.largo, " mm supera la barra."))
+        if p.largo > barra_largo - max(2 * sierra_kerf, DESPUNTE_BARRA):
+            A.append(s("El tramo ", p.nombre, " de ", p.largo, " mm supera la barra")
+                     + ("." if p.largo > barra_largo - 2 * sierra_kerf else
+                        s(": entra justo, sin los ", DESPUNTE_BARRA, " mm para emparejar las puntas.")))
 
     # ---- info (igual que @@INFO del .scad) ----
     info = {

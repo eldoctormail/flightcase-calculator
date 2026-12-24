@@ -593,6 +593,7 @@ class TallerWidget(QWidget):
         self.params: Dict[str, Any] = dict(self.defectos)
         self.ruta: Optional[str] = None
         self.resultado: Optional[ResultadoTaller] = None
+        self._error_calculo = ""            # por qué `resultado` no es el de los datos que se ven
         self.editores: Dict[str, Any] = {}
         self._habia_interior = False
         self._timer = QTimer(self)
@@ -920,6 +921,7 @@ class TallerWidget(QWidget):
         self.tabs.addTab(self.tabla_paneles, "Paneles")
         from .placas_widget import PlacasWidget
         self.vista_placas = PlacasWidget(self)
+        self.vista_placas.antes_de_guardar = lambda: self._listo_para_exportar("Placas", para_cortar=True)
         self.tabs.addTab(self.vista_placas, "Placas")
         self.tabs.addTab(self.tabla_perfiles, "Perfiles")
         self.tabs.addTab(self.tabla_herrajes, "Herrajes")
@@ -1059,12 +1061,16 @@ class TallerWidget(QWidget):
         self._mostrar_estilo()
 
     def guardar_estilo(self, nombre: Optional[str] = None) -> Optional[str]:
-        if nombre is None:
+        interactivo = nombre is None
+        if interactivo:
             nombre, ok = QInputDialog.getText(self, "Guardar como estilo",
                                               "Nombre del estilo (guarda cómo está armado, sin medidas ni interior):")
             if not ok:
                 return None
         if not nombre.strip():
+            return None
+        if interactivo and (ya := estilos.con_nombre(nombre)) and QMessageBox.question(
+                self, "Guardar como estilo", f"Ya hay un estilo «{ya.nombre}». ¿Reemplazarlo?") != QMessageBox.Yes:
             return None
         self._leer_editores()
         e = estilos.guardar_propio(nombre, self.params, self.defectos)
@@ -1650,16 +1656,22 @@ class TallerWidget(QWidget):
 
     def recalcular(self) -> None:
         if not self._leer_editores():
-            self.lbl_avisos.setText("Hay un dato mal cargado (en rojo): una lista mal escrita, un número que no se entiende o una celda obligatoria vacía.")
+            self._error_calculo = ("Hay un dato mal cargado (en rojo): una lista mal escrita, un número que no se "
+                                   "entiende o una celda obligatoria vacía.")
+            self.lbl_avisos.setText(self._error_calculo)
             return
         self._registrar_cambio()
         try:
             res = calcular(self.params)
         except Exception as e:   # parámetros fuera de rango que el modelo no admite
-            self.lbl_avisos.setText(f"No se pudo calcular con estos parámetros: {e}")
+            self._error_calculo = f"No se pudo calcular con estos parámetros: {e}"
+            self.lbl_avisos.setText(self._error_calculo)
             return
+        self._error_calculo = ""
         self.resultado = res
         self._marcar_formulas(res.valores.get("formulas"))
+        if self._por_formula and self._leer_editores():     # lo que cambió una fórmula es parte del mismo paso
+            self._foto_actual = self._foto()
         self._mostrar(res)
         self._mostrar_exterior()
         self.resultado_cambiado.emit(res)
@@ -1831,8 +1843,10 @@ class TallerWidget(QWidget):
                 tabla.setItem(r, c, item)
 
     # ------------------------------------------------------------ archivos
-    def asistente(self) -> bool:
+    def asistente(self, preguntar: bool = True) -> bool:
         """Case nuevo paso a paso. Devuelve True si se terminó."""
+        if preguntar and not self.confirmar_cambios("Case nuevo", "empezar otro"):
+            return False
         from .asistente import AsistenteCase
         dlg = AsistenteCase(self)
         if dlg.exec() and dlg.params is not None:
@@ -1940,7 +1954,8 @@ class TallerWidget(QWidget):
                                                   "Proyecto OpenSCAD (*.scad)")
         if not ruta:
             return False
-        if preguntar and not self._es_el_abierto(ruta) and not self.confirmar_cambios("Abrir case", "abrir otro"):
+        antes_de = "volver a abrirlo" if self._es_el_abierto(ruta) else "abrir otro"
+        if preguntar and not self.confirmar_cambios("Abrir case", antes_de):
             return False
         try:
             self.set_params(leer_proyecto(ruta), ruta)
@@ -1970,6 +1985,12 @@ class TallerWidget(QWidget):
     def guardar(self, ruta: Optional[str] = None, automatico: bool = False) -> bool:
         """Escribe el .scad. Antes, lo que había en el archivo queda como versión fechada
         (ver taller/versiones.py). `automatico`: sin diálogos (el autoguardado)."""
+        if not automatico and not self._leer_editores():
+            r = QMessageBox.question(
+                self, "Guardar case", "Hay un dato mal cargado (en rojo) que no se va a guardar: en el archivo queda "
+                "el valor anterior.\n¿Guardar igual?", QMessageBox.Save | QMessageBox.Cancel, QMessageBox.Cancel)
+            if r != QMessageBox.Save:
+                return False
         if not ruta:
             if automatico:
                 return False
@@ -2062,9 +2083,29 @@ class TallerWidget(QWidget):
             self.params["equipos"] = equipos
         self.params["_carpeta"] = carpeta
 
+    def _listo_para_exportar(self, titulo: str, para_cortar: bool = False) -> bool:
+        """Que lo que se exporta sea lo que se ve: si hay un dato mal cargado no se exporta, y si
+        un calado se sale de la placa pregunta antes (`para_cortar`)."""
+        self._confirmar_edicion()
+        if not self._leer_editores() or self._error_calculo:
+            self.recalcular()
+        if self._error_calculo or self.resultado is None:
+            QMessageBox.warning(self, titulo, "No se exportó nada, porque saldría con las medidas anteriores.\n\n"
+                                + (self._error_calculo or "Todavía no hay un case calculado."))
+            return False
+        if para_cortar:
+            from ...taller.control import calados_fuera
+            fuera = calados_fuera(self.resultado)
+            if fuera:
+                donde = "\n".join(dict.fromkeys(f"• {f.nombre}: {f.tipo}, {fmt(round(f.sale, 1))} mm afuera" for f in fuera))
+                r = QMessageBox.warning(self, titulo, f"Hay calados que se salen de la placa:\n{donde}\n\n¿Exportar igual?",
+                                        QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+                return r == QMessageBox.Yes
+        return True
+
     def exportar(self, carpeta: Optional[str] = None):
         from ...taller.produccion import exportar
-        if self.resultado is None:
+        if not self._listo_para_exportar("Paquete del taller", para_cortar=True):
             return None
         if not carpeta:
             base = QFileDialog.getExistingDirectory(self, "Carpeta para el paquete del taller")
@@ -2093,7 +2134,7 @@ class TallerWidget(QWidget):
         import tempfile
         from ...taller.produccion import exportar
         from .placas_widget import girar_permitido
-        if self.resultado is None:
+        if not self._listo_para_exportar("Exportar planos", para_cortar=True):
             return None
         nombre = os.path.splitext(os.path.basename(self.ruta))[0] if self.ruta else "case"
         if not ruta:
@@ -2190,7 +2231,7 @@ class TallerWidget(QWidget):
     def exportar_hoja(self, ruta: Optional[str] = None) -> Optional[str]:
         """Una hoja A4 en PDF con la vista 3D (como se ve ahora) y las seis vistas de los lados acotadas."""
         from ...taller.hoja import generar_hoja
-        if self.resultado is None:
+        if not self._listo_para_exportar("Hoja del case"):
             return None
         nombre = self._nombre_case()
         if not ruta:
@@ -2224,7 +2265,7 @@ class TallerWidget(QWidget):
     def exportar_step(self, ruta: Optional[str] = None):
         """Modelo 3D del case armado (.step) para abrir en Fusion, SolidWorks o FreeCAD."""
         from ...taller.step import exportar_step
-        if self.resultado is None:
+        if not self._listo_para_exportar("Exportar STEP"):
             return None
         nombre = os.path.splitext(os.path.basename(self.ruta))[0] if self.ruta else "case"
         if not ruta:

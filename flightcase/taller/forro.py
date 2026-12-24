@@ -27,7 +27,6 @@ todas las caras y las planchas estimadas por superficie.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -353,15 +352,6 @@ def opciones(dos_tapas: bool, nombre_cara: Callable[[str], str]) -> List[Tuple[s
     """(clave, nombre) de las caras y grupos que se pueden forrar, para la tabla de la app."""
     grupos = [g for g in GRUPOS if g != "tapa2" or dos_tapas]
     return [(g, NOMBRE_GRUPO[g]) for g in grupos] + [(c, nombre_cara(c)) for c in caras_validas(dos_tapas)]
-
-
-def planchas_estimadas(F: Forro) -> Dict[str, int]:
-    """Planchas por material estimadas por superficie (+20 %), para cuando no se acomodan."""
-    out: Dict[str, int] = {}
-    for m, c in materiales(F).items():
-        area = sum(pz.w * pz.h for pz in F.piezas if pz.material == m)
-        out[m] = max(1, math.ceil(area * 1.2 / (c.largo * c.ancho))) if area else 0
-    return out
 
 
 def pasos_instructivo(res, piezas: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

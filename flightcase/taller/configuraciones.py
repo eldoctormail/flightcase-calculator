@@ -15,6 +15,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from ..archivos import escribir_json, leer_json
 from ..paths import bundled_resource, user_resource
 
 ARCHIVO = "taller_configuraciones.json"
@@ -56,13 +57,7 @@ def tiene_contenido(seccion: str, params: Dict[str, Any]) -> bool:
 
 
 def todas() -> List[Configuracion]:
-    ruta = user_resource(ARCHIVO)
-    if not ruta.is_file():
-        return []
-    try:
-        filas = json.loads(ruta.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    filas = leer_json(user_resource(ARCHIVO), list) or []
     return [Configuracion(f["id"], f["nombre"], f["seccion"], dict(f.get("params", {})))
             for f in filas if isinstance(f, dict) and {"id", "nombre", "seccion"} <= set(f)]
 
@@ -82,8 +77,14 @@ def guardar(nombre: str, seccion: str, params: Dict[str, Any], con_contenido: bo
     if seccion not in secciones():
         raise ValueError(f"No se puede guardar la sección «{seccion}».")
     valores = {k: params[k] for k in claves_de(seccion, con_contenido) if k in params}
-    conf = Configuracion(_a_id(seccion, nombre), nombre.strip(), seccion, valores)
-    filas = [c for c in todas() if c.id != conf.id]
+    guardadas = todas()
+    mismo = next((c for c in guardadas if c.seccion == seccion and c.nombre.strip().lower() == nombre.strip().lower()), None)
+    usados, base, n = {c.id for c in guardadas}, _a_id(seccion, nombre), 2
+    id_ = mismo.id if mismo else base
+    while mismo is None and id_ in usados:      # «Rack 1» y «rack-1» son dos configuraciones
+        id_, n = f"{base}_{n}", n + 1
+    conf = Configuracion(id_, nombre.strip(), seccion, valores)
+    filas = [c for c in guardadas if c.id != conf.id]
     filas.append(conf)
     _escribir(filas)
     return conf
@@ -114,7 +115,5 @@ def buscar(id_conf: str) -> Optional[Configuracion]:
 
 
 def _escribir(filas: List[Configuracion]) -> None:
-    ruta = user_resource(ARCHIVO)
-    ruta.parent.mkdir(parents=True, exist_ok=True)
     datos = [{"id": c.id, "nombre": c.nombre, "seccion": c.seccion, "params": c.params} for c in filas]
-    ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+    escribir_json(user_resource(ARCHIVO), datos)

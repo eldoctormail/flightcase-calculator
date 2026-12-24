@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 import math
 from dataclasses import asdict, dataclass, fields
 from typing import Any, Dict, Iterable, List, Optional
 
+from ..archivos import escribir_json, leer_json
 from ..paths import user_resource
 
 ARCHIVO = "biblioteca_equipos.json"
@@ -96,15 +96,8 @@ def desde_fila_rack(fila: List[Any]) -> EquipoBiblio:
 
 
 def cargar() -> List[EquipoBiblio]:
-    ruta = user_resource(ARCHIVO)
-    if not ruta.is_file():
-        return []
-    try:
-        filas = json.loads(ruta.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
     out = []
-    for d in filas if isinstance(filas, list) else []:
+    for d in leer_json(user_resource(ARCHIVO), list) or []:
         try:
             out.append(desde_dict(d))
         except (TypeError, ValueError):
@@ -113,10 +106,8 @@ def cargar() -> List[EquipoBiblio]:
 
 
 def guardar(equipos: Iterable[EquipoBiblio]) -> None:
-    ruta = user_resource(ARCHIVO)
-    ruta.parent.mkdir(parents=True, exist_ok=True)
     datos = [asdict(e) for e in sorted(equipos, key=lambda e: (e.categoria.lower(), e.nombre.lower()))]
-    ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    escribir_json(user_resource(ARCHIVO), datos)
 
 
 def sumar(biblioteca: List[EquipoBiblio], nuevos: Iterable[EquipoBiblio]) -> List[str]:

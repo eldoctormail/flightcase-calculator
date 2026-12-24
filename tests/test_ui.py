@@ -63,7 +63,7 @@ def test_menu_de_recientes(qapp, tmp_path):
     acciones[3].trigger()                   # c6
     assert w.taller_widget.params["int_ancho"] == 406
     assert w.recent_menu.actions()[0].text() == "&1 c6.scad"
-    w._taller_nuevo()
+    w.taller_widget.nuevo()
     assert w.taller_widget.ruta is None and "case nuevo" in w.windowTitle()
     w.close()
 

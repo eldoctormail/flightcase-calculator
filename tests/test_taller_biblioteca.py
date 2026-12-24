@@ -144,11 +144,16 @@ def test_asistente_rack_y_medidas_exteriores():
 
 
 def test_asistente_abre_el_case_en_el_taller(monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
     from flightcase.ui.widgets import TallerWidget
     from flightcase.ui.widgets import asistente as A
     w = TallerWidget()
     w.editores["int_ancho"].widget.setValue(777)
     w.recalcular()
     monkeypatch.setattr(A.AsistenteCase, "exec", lambda self: (setattr(self, "params", self.armar_params()), 1)[1])
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Cancel)
+    assert not w.asistente() and w.params["int_ancho"] == 777      # sin guardar: pregunta y se puede cancelar
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Discard)
     assert w.asistente()
     assert w.ruta is None and w.params["int_ancho"] != 777 and not w._deshacer

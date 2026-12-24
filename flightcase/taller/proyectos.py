@@ -80,6 +80,16 @@ def _guardar_indice(indice: Dict[str, dict]) -> None:
         pass
 
 
+def _firma_catalogo() -> str:
+    """Cambia cuando el usuario toca el catálogo: las medidas de un case dependen de sus herrajes."""
+    from .catalogo import ARCHIVO
+    try:
+        st = user_resource(ARCHIVO).stat()
+        return f"{st.st_mtime_ns}-{st.st_size}"
+    except OSError:
+        return ""
+
+
 def _clave(ruta: str) -> str:
     return os.path.normcase(os.path.abspath(ruta))
 
@@ -109,13 +119,14 @@ def info_proyecto(ruta: str, indice: Optional[Dict[str, dict]] = None) -> Option
     indice = _leer_indice() if propio else indice
     k = _clave(ruta)
     d = indice.get(k)
-    if isinstance(d, dict) and d.get("fecha") == fecha:
+    catalogo = _firma_catalogo()
+    if isinstance(d, dict) and d.get("fecha") == fecha and d.get("catalogo", "") == catalogo:
         info = InfoProyecto(ruta=os.path.abspath(ruta), fecha=fecha, ancho=d.get("ancho"), prof=d.get("prof"),
                             alto=d.get("alto"), material=d.get("material", ""),
                             error=d.get("error", ""))
     else:
         info = _calcular_info(os.path.abspath(ruta), fecha)
-        indice[k] = {"fecha": fecha, "ancho": info.ancho, "prof": info.prof, "alto": info.alto,
+        indice[k] = {"fecha": fecha, "catalogo": catalogo, "ancho": info.ancho, "prof": info.prof, "alto": info.alto,
                      "material": info.material, "error": info.error}
         if propio:
             _guardar_indice(indice)

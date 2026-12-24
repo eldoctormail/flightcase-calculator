@@ -31,6 +31,8 @@ DENSIDADES_PLACA: List[Tuple[str, float]] = [
     ("policarbonato", 1200),
 ]
 
+DENSIDAD_ALFOMBRA = 130.0      # kg/m³: unos 400 g/m² en 3 mm
+
 # Perfiles sin ángulo de catálogo: gramos por metro típicos.
 PERFIL_GM = {"hibrido": 650.0, "tapa_m": 380.0, "tapa_h": 330.0, "angulo": 240.0}
 
@@ -224,12 +226,26 @@ def calcular(res, P: Dict[str, Any], cat) -> PesoCase:
         g = grupos.setdefault(clave, [0.0, 0])
         g[0] += area
         g[1] += 1
+    # piezas del forro (espuma o alfombra pegada en las caras): no son placa
+    forro = {str(m[1]): str(m[5] or "") for m in res.panelmat if len(m) > 6 and m[6] == "forro"}
+    forros: Dict[Tuple[str, float, float, str], List[Any]] = {}
+    dens_forro = float(P.get("espuma_densidad", 30) or 30)
     for e in res.extras:
         try:
             nombre, a, b, esp, cant = str(e[0]), float(e[1]), float(e[2]), float(e[3]), float(e[4] or 1)
         except (TypeError, ValueError, IndexError):
             continue
         material = str(e[5]) if len(e) > 5 and e[5] else mat_general
+        if material in forro:
+            ref = forro[material]
+            propia = _num(cat.dato(ref, "densidad", None)) if cat is not None and cat.existe(ref) else None
+            alfombra = "alfombra" in material.lower() or (cat is not None and cat.existe(ref)
+                                                          and cat.categoria(ref) == "alfombra")
+            dens = propia or (DENSIDAD_ALFOMBRA if alfombra else dens_forro)
+            g = forros.setdefault((material, esp, dens, "catálogo" if propia else "estimado"), [0.0, 0])
+            g[0] += a * b * cant / 1e6
+            g[1] += int(cant)
+            continue
         dens, origen = densidad_placa(cat, ref_placa if material == mat_general else "", material, defecto)
         clave = (material, esp, dens, origen)
         g = grupos.setdefault(clave, [0.0, 0])
@@ -240,6 +256,11 @@ def calcular(res, P: Dict[str, Any], cat) -> PesoCase:
         nom = material if re.search(r"\b" + re.escape(_num_txt(esp)) + r"\s*mm", material.replace(".", ",")) else f"{material} ({_num_txt(esp)} mm)"
         L.append(LineaPeso("Placas", nom, round(area, 3), "m²", kg_m2,
                            area * kg_m2, origen, f"{n} pieza{'' if n == 1 else 's'}, {round(dens)} kg/m³"))
+
+    for (material, esp, dens, origen), (area, n) in forros.items():
+        kg_m2 = dens * esp / 1000
+        L.append(LineaPeso("Espuma", material, round(area, 3), "m²", kg_m2, area * kg_m2, origen,
+                           f"forro de {_num_txt(esp)} mm, {n} pieza{'' if n == 1 else 's'}, {round(dens)} kg/m³"))
 
     # ---- perfiles ----
     por_perfil: Dict[Tuple[str, str], List[Any]] = {}
@@ -254,7 +275,6 @@ def calcular(res, P: Dict[str, Any], cat) -> PesoCase:
                            f"{n} tramos, {round(gm)} g/m"))
 
     # ---- herrajes ----
-    dens_forro = float(P.get("espuma_densidad", 30) or 30)
     for h in res.herrajes:
         if h.cantidad <= 0:
             continue

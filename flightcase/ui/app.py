@@ -214,7 +214,10 @@ class FlightCaseMainWindow(QMainWindow):
             return False
 
         def restaurar(version: str) -> bool:
-            if not t._es_el_abierto(ruta) and not t.abrir(ruta):
+            if not t._es_el_abierto(ruta):
+                if not t.abrir(ruta):
+                    return False
+            elif not t.confirmar_cambios("Versiones anteriores", "restaurar la otra versión"):
                 return False
             t.cargar_con_cambios(version, ruta)
             return True
@@ -246,7 +249,7 @@ class FlightCaseMainWindow(QMainWindow):
         m = self.file_menu
         self._accion(m, "&Nuevo case…", "Ctrl+N", self.pantalla_inicio,
                      "Pantalla de inicio: elegí un estilo de case o una plantilla y ponele nombre")
-        self._accion(m, "Nuevo case con el a&sistente...", "Ctrl+Shift+N", self._asistente,
+        self._accion(m, "Nuevo case con el a&sistente...", "Ctrl+Shift+N", lambda: self._asistente(),
                      "Case nuevo paso a paso: estilo, equipos, medidas y terminaciones")
         self._accion(m, "&Mis cases...", "Ctrl+Shift+O", self.proyectos,
                      "Tus cases guardados con miniatura y medidas: buscar, abrir, duplicar, renombrar o borrar")
@@ -423,19 +426,22 @@ class FlightCaseMainWindow(QMainWindow):
         elif dlg.accion == "abrir":
             self.abrir()
         elif dlg.accion == "asistente":
-            self._asistente()
+            self._asistente(preguntar=False)        # ya se preguntó antes de esta pantalla
         self._actualizar()
         return True
 
+    def abrir_del_sistema(self, ruta: str) -> None:
+        """Doble clic en un .scad: se abre ese case, sin la pantalla de inicio encima."""
+        self._abierto_del_sistema = True
+        self.abrir(ruta)
+
     def al_abrir(self) -> None:
-        """Al arrancar: primero lo que haya para recuperar; si no, la pantalla de inicio."""
-        if self.ofrecer_recuperacion():
+        """Al arrancar: primero lo que haya para recuperar; si no, la pantalla de inicio
+        (salvo que la app se haya abierto con un case)."""
+        if self.ofrecer_recuperacion() or getattr(self, "_abierto_del_sistema", False):
             return
         if _settings().value("inicio/mostrar", True, type=bool):
             self.pantalla_inicio(al_abrir=True)
-
-    def _taller_nuevo(self) -> None:
-        self.taller_widget.nuevo()
 
     def _case_nuevo_creado(self) -> None:
         """Al empezar un case nuevo se avisa en la barra de estado (si no, parece que no pasó nada)."""
@@ -454,8 +460,8 @@ class FlightCaseMainWindow(QMainWindow):
             f"<p>Autor: {AUTOR}</p>"
             "<p>Cases a medida con las reglas del taller: planos, DXF, instructivo de montaje y STEP.</p>")
 
-    def _asistente(self) -> None:
-        if self.taller_widget.asistente():
+    def _asistente(self, preguntar: bool = True) -> None:
+        if self.taller_widget.asistente(preguntar):
             self._actualizar()
 
     def _taller_abrir(self) -> None:
@@ -578,13 +584,13 @@ def run_app() -> int:
 
     for arg in sys.argv[1:]:            # doble clic en un .scad
         if arg.lower().endswith(".scad") and os.path.isfile(arg):
-            window.abrir(arg)
+            window.abrir_del_sistema(arg)
             break
 
     class _FileOpenFilter(QObject):     # macOS entrega los archivos del Finder como QFileOpenEvent
         def eventFilter(self, obj, event):
             if event.type() == QEvent.FileOpen and event.file().lower().endswith(".scad"):
-                window.abrir(event.file())
+                window.abrir_del_sistema(event.file())
                 return True
             return False
 
