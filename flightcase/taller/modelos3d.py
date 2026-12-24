@@ -324,6 +324,30 @@ def giro_cierre(m: step_leer.Malla, frente: str) -> int:
     return 0
 
 
+def mitad_de_tapa(m: step_leer.Malla, orient: np.ndarray) -> Optional[np.ndarray]:
+    """Qué vértices de un cierre de dos mitades van con la tapa (los sólidos que quedan enteros pasando
+    la junta), con el modelo ya derecho por `orient`. None si no trae las dos mitades de la cazoleta."""
+    q = (m.vertices @ orient[:3, :3].T + orient[:3, 3])[:, :2]
+    if len(q) == 0 or sum(m.cortes) != len(q):
+        return None
+    lo, hi = q.min(axis=0), q.max(axis=0)
+    tam = hi - lo
+    tramos, i = [], 0
+    for n in m.cortes:
+        if n:
+            tramos.append((i, i + n, q[i:i + n].min(axis=0), q[i:i + n].max(axis=0)))
+        i += n
+    enteros = [(a, b) for _i, _j, a, b in tramos if b[0] - a[0] > 0.95 * tam[0]]
+    juntas = [a[1] for a, b in enteros if b[1] > hi[1] - 0.02 * tam[1] and a[1] > lo[1] + 0.1 * tam[1]
+              and any(abs(b2[1] - a[1]) < 3 and a2[1] < lo[1] + 0.02 * tam[1] for a2, b2 in enteros)]
+    if not juntas:
+        return None
+    tapa = np.zeros(len(q), dtype=bool)
+    for i, j, a, _b in tramos:
+        tapa[i:j] = a[1] > min(juntas) - 0.5
+    return tapa
+
+
 def es_embutida(categoria: str, datos: Dict[str, Any]) -> bool:
     """True si el herraje se mete en un calado de la placa."""
     if categoria in ("plato", "cazoleta"):
