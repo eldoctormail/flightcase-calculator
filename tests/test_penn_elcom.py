@@ -92,7 +92,7 @@ def test_pagina_del_fabricante():
 
 @pytest.mark.parametrize("archivo,esperado", [
     ("L905-915K.STEP", "L905/915K"), ("Penn Elcom L905-915K latch.step", "L905/915K"), ("h7149z.stp", "H7149Z"),
-    ("W0990_V6.zip", "W0990-V6"), ("C1374-10.step", "C1374/10"), ("C1374.step", "C1374"),
+    ("W0990_V6.zip", "W0990-V6"), ("Penn Elcom-L905-915 New.STEP", "L905/915Z"), ("C1374-10.step", "C1374/10"), ("C1374.step", "C1374"),
 ])
 def test_reconoce_el_codigo(archivo, esperado):
     filas = C.filas_actuales()
@@ -255,3 +255,21 @@ def test_ventana_del_catalogo_y_selector(tmp_path, monkeypatch):
     refs = [h.cmb_ref.itemData(i) for i in range(h.cmb_ref.count())]
     assert "H7149Z" in refs and "08-3412" not in refs
     w.close()
+
+
+# cazoleta en dos mitades que se tocan en la junta: la del cuerpo (65 mm) lleva la mariposa
+PARTIDO = [(-51, -52, 0, 51, 13, 1.2), (-39, -41, -13, 39, 13, 0), (-51, 13, 0, 51, 52, 1.2), (-39, 13, -13, 39, 41, 0)]
+
+
+@pytest.mark.parametrize("orden,signos", [((0, 1, 2), (1, 1, 1)), ((0, 1, 2), (-1, -1, 1)), ((1, 0, 2), (1, -1, 1)),
+                                          ((1, 0, 2), (-1, 1, 1)), ((2, 0, 1), (1, 1, 1))])
+def test_el_cierre_va_con_la_tapa_arriba(tmp_path, orden, signos):
+    m = _malla(tmp_path, _girar(PARTIDO, orden, signos))
+    f = {"ref": "X", "categoria": "cierre", "datos": {"tipo": "embutido"}}
+    modelos3d.poner_modelo(f, "x.step", m)
+    d = f["datos"]
+    assert d["modelo_adentro"] == 13
+    M = modelos3d.orientacion(m, d["modelo_frente"], 13, float(d.get("modelo_giro", 0)))
+    q = m.vertices @ M[:3, :3].T + M[:3, 3]
+    # la junta queda 13 mm arriba del centro: la mitad más chica, la de la tapa, va hacia arriba
+    assert np.isclose(q[:, 1], 13, atol=0.01).any() and not np.isclose(q[:, 1], -13, atol=0.01).any()

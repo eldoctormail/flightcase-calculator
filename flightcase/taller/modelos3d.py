@@ -36,7 +36,7 @@ from . import step_leer
 
 CARPETA = "modelos_3d"
 FRENTES = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")
-VERSION_CACHE = 1
+VERSION_CACHE = 2
 MAX_TRIANGULOS = 40000      # más que esto no hace falta para ver un herraje
 MAX_LIVIANO = 5000          # para los herrajes que se repiten en el case (8 esquineros, 4 ruedas…)
 
@@ -97,7 +97,7 @@ def _guardar_cache(r: str, m: step_leer.Malla, firma: Tuple[float, int], sufijo:
             np.savez_compressed(f, version=VERSION_CACHE, firma=np.array(firma, dtype=float),
                                 v=m.vertices.astype(np.float32), t=m.triangulos.astype(np.int32),
                                 aristas=aristas.astype(np.float32), largos=largos, sol_ids=sol_ids, sol_m=sol_m,
-                                escala=m.escala, avisos=np.array(m.avisos, dtype=object))
+                                escala=m.escala, cortes=np.array(m.cortes, dtype=np.int64), avisos=np.array(m.avisos, dtype=object))
     except OSError:
         pass
 
@@ -115,7 +115,8 @@ def _leer_cache(r: str, firma: Tuple[float, int], sufijo: str = "") -> Optional[
                 i += n
             return step_leer.Malla(z["v"].astype(float), z["t"].astype(np.int64), aristas,
                                    [str(a) for a in z["avisos"]],
-                                   list(zip(z["sol_ids"].tolist(), list(z["sol_m"]))), float(z["escala"]))
+                                   list(zip(z["sol_ids"].tolist(), list(z["sol_m"]))), float(z["escala"]),
+                                   z["cortes"].tolist())
     except (OSError, KeyError, ValueError):
         return None
 
@@ -297,6 +298,32 @@ def detectar(m: step_leer.Malla, embutida: bool) -> Tuple[str, float]:
     return frente, 0.0
 
 
+def giro_cierre(m: step_leer.Malla, frente: str) -> int:
+    """Grados que hay que girar un cierre para que la tapa quede arriba. La cazoleta viene en dos
+    mitades que se tocan en la junta: la más chica (la del gancho) es la de la tapa. 0 si el modelo
+    no trae las dos mitades."""
+    q = (m.vertices @ ejes_frente(frente).T)[:, :2]
+    lo, hi = q.min(axis=0), q.max(axis=0)
+    tam = hi - lo
+    cajas, i = [], 0
+    for n in m.cortes:
+        if n:
+            cajas.append((q[i:i + n].min(axis=0), q[i:i + n].max(axis=0)))
+        i += n
+    for eje, otro in ((1, 0), (0, 1)):
+        enteras = [(a, b) for a, b in cajas if b[otro] - a[otro] > 0.95 * tam[otro]]
+        abajo = [(a, b) for a, b in enteras if a[eje] < lo[eje] + 0.02 * tam[eje] and b[eje] < hi[eje] - 0.1 * tam[eje]]
+        arriba = [(a, b) for a, b in enteras if b[eje] > hi[eje] - 0.02 * tam[eje] and a[eje] > lo[eje] + 0.1 * tam[eje]]
+        for _a, b in abajo:
+            for a, _b in arriba:
+                if abs(a[eje] - b[eje]) < 3:
+                    tapa_arriba = hi[eje] - a[eje] <= b[eje] - lo[eje]
+                    if eje == 1:
+                        return 0 if tapa_arriba else 180
+                    return 90 if tapa_arriba else 270
+    return 0
+
+
 def es_embutida(categoria: str, datos: Dict[str, Any]) -> bool:
     """True si el herraje se mete en un calado de la placa."""
     if categoria in ("plato", "cazoleta"):
@@ -315,6 +342,8 @@ def poner_modelo(f: Dict[str, Any], nombre: str, m: step_leer.Malla) -> None:
         return
     frente, adentro = detectar(m, es_embutida(f["categoria"], d))
     d["modelo_frente"] = frente
+    if f["categoria"] == "cierre" and d.get("modelo_giro") is None and giro_cierre(m, frente):
+        d["modelo_giro"] = str(giro_cierre(m, frente))
     if adentro > 0 and d.get("modelo_adentro") is None:
         d["modelo_adentro"] = adentro
 
@@ -426,7 +455,8 @@ def reconocer(archivo: str, filas: Iterable[Dict[str, Any]]) -> List[int]:
         if mismos:
             return mismos
         # el código dentro de un nombre más largo («Penn Elcom L905-915K latch»): el más largo
-        dentro = [(len(c), i) for i, c in codigos if len(c) >= 5 and c in nombre]
+        # (también sin la terminación: el fabricante suele hacer un solo modelo para todos los colores)
+        dentro = [(len(x), i) for i, c in codigos for x in {c, _sin_terminacion(c)} if len(x) >= 5 and x in nombre]
         if not dentro:
             return []
         largo = max(n for n, _i in dentro)
