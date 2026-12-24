@@ -205,6 +205,12 @@ for _c, _n, _m in CATEGORIAS:
             ("capa_agujeros", "Capa DXF de los agujeros", "texto", "Capa del DXF de los agujeros de este herraje "
              "(vacío = PERFORACIONES)."),
         ]
+# Acabado de los herrajes de chapa: el color con que se dibujan
+ACABADOS = {"zincado": "zinc", "negro": "negro"}
+for _c, _n, _m in CATEGORIAS:
+    if _c in ("esquinero", "cierre", "manija"):
+        _m.append(("acabado", "Acabado", tuple(ACABADOS), "Zincado o negro: el color con que se dibuja en la vista 3D "
+                   "y en los planos (vacío = el de siempre)."))
 NOMBRES = {c: n for c, n, _ in CATEGORIAS}
 MEDIDAS = {c: m for c, _, m in CATEGORIAS}
 

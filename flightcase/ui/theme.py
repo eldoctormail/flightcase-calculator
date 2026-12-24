@@ -90,6 +90,8 @@ REALISTA = {
     "aluminio": ("#c9ced6", "#69707a"),
     "herraje": ("#c2c7cf", "#5f656e"),
     "cierre": ("#d8dce2", "#6b717a"),
+    "zinc": ("#cdd2d9", "#646a73"),
+    "negro": ("#34353a", "#0a0a0b"),
     "remache": ("#d0d4da", "#7a8089"),
     "plato": ("#9ea4ad", "#4d525a"),
     "rueda": ("#1f2a44", "#0b0f18"),
@@ -105,5 +107,5 @@ REALISTA = {
     "resalte": ("#f59e0b", "#7c4a03"),
 }
 # grupos de metal: más contraste entre la cara iluminada y la de sombra
-REALISTA_METAL = {"profile", "profile_h", "aluminio", "herraje", "cierre", "remache", "plato",
+REALISTA_METAL = {"profile", "profile_h", "aluminio", "herraje", "cierre", "zinc", "negro", "remache", "plato",
                   "rueda_placa", "rueda_horq"}

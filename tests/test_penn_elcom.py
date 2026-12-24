@@ -93,6 +93,7 @@ def test_pagina_del_fabricante():
 @pytest.mark.parametrize("archivo,esperado", [
     ("L905-915K.STEP", "L905/915K"), ("Penn Elcom L905-915K latch.step", "L905/915K"), ("h7149z.stp", "H7149Z"),
     ("W0990_V6.zip", "W0990-V6"), ("Penn Elcom-L905-915 New.STEP", "L905/915Z"), ("C1374-10.step", "C1374/10"), ("C1374.step", "C1374"),
+    ("Penn Elcom-H7165-10-RP.STEP", "H7165-10EZ-RP"), ("Penn Elcom-L904-914.STEP", "L904/914Z"), ("Penn Elcom-H1064.STEP", "H1064Z"),
 ])
 def test_reconoce_el_codigo(archivo, esperado):
     filas = C.filas_actuales()
@@ -108,11 +109,19 @@ def test_reconoce_las_otras_terminaciones():
 def test_detecta_como_va_puesta_la_pieza(tmp_path):
     assert modelos3d.detectar(_malla(tmp_path, CIERRE), True) == ("+Z", 13.0)
     assert modelos3d.detectar(_malla(tmp_path, MANIJA), True) == ("+Z", 14.0)
+    # con la mariposa levantada, que sobresale más que la cubeta, el frente es el mismo
+    assert modelos3d.detectar(_malla(tmp_path, CIERRE + [(-4, -25, 5, 4, 25, 30)]), True) == ("+Z", 13.0)
     # la rueda cuelga hacia -Z: ese es el lado que mira hacia afuera del case
     assert modelos3d.detectar(_malla(tmp_path, RUEDA), False) == ("-Z", 0.0)
     # la misma manija dibujada con otros ejes
     acostada = _girar(MANIJA, (0, 2, 1), (1, -1, 1))
     assert modelos3d.detectar(_malla(tmp_path, acostada), True) == ("-Y", 14.0)
+
+
+@pytest.mark.parametrize("bisagra,giro", [((20, 53), None), ((-53, -20), "180")])
+def test_la_manija_queda_con_la_bisagra_arriba(tmp_path, bisagra, giro):
+    _cargar(tmp_path, H7149Z=MANIJA + [(-80, bisagra[0], 1.2, 80, bisagra[1], 3)])
+    assert next(f for f in C.filas_actuales() if f["ref"] == "H7149Z")["datos"].get("modelo_giro") == giro
 
 
 @pytest.mark.parametrize("orden,signos", [((0, 1, 2), (1, 1, 1)), ((2, 0, 1), (1, 1, 1)), ((0, 1, 2), (-1, -1, 1)),
@@ -466,3 +475,67 @@ def test_partido_en_las_otras_formas(estilo, partido):
     if partido:       # los dos perfiles del frente quedan en tramos
         for cual in ("macho", "hembra"):
             assert sum(1 for s in malla.solidos if s.nombre == f"Perfil de cierre {cual}") > 4
+
+
+# cuerpo y tapa de la cazoleta por separado, y la mariposa, que cruza la junta (y = 13)
+DOS_MITADES = [(-51, -52, 0, 51, 13, 1.2), (-51, 13, 0, 51, 53, 1.2), (-39, -41, -13, 39, 13, 0),
+               (-39, 13, -13, 39, 41, 0), (-5, -20, 1.2, 5, 25, 3)]
+
+
+@pytest.mark.parametrize("a_mano", [False, True])
+def test_el_cierre_tapa_el_perfil_y_se_abre_con_la_tapa(tmp_path, a_mano):
+    _cargar(tmp_path, **{"L905-915Z": DOS_MITADES})
+    P = dict(L905, manijas=False)
+    if a_mano:
+        P.update(cierres_frente_n=-1, cierres_laterales="no", ref_cierre="",
+                 herrajes_manuales=[["L905/915Z", "frente", 350, 300, 0, 0]])
+    res = calcular(P)
+    nombre = next(f["nombre"] for f in C.filas_actuales() if f["ref"] == "L905/915Z")
+    s, zc = res.valores["geo"]["cierre_saliente"], res.valores["geo"]["z_cierre"]
+
+    def caras(malla):
+        return np.array([[(p.x, p.y, p.z) for p in f.vertices] for f in malla.faces if f.label == nombre])
+    cerrado = malla_3d(res)
+    # el reborde empieza donde termina el perfil: lo tapa (el frente mira hacia -y)
+    assert caras(cerrado)[:, :, 1].min() == pytest.approx(-s - 3, abs=0.1)
+    assert cerrado.modelos
+    abierto = malla_3d(res, Opciones3D(abrir_tapa=200))
+    q, r = caras(cerrado), caras(abierto)
+    assert len(q) == len(r) and not abierto.modelos
+    sube = r[:, :, 2].min(axis=1) > zc + 199           # lo que se fue con la tapa: la mitad de arriba
+    n = len(DOS_MITADES)
+    assert sube.sum() * n == len(r) * 2
+    assert r[~sube][:, :, 2].max() < zc + 30
+
+
+def test_el_cierre_tapa_el_perfil_en_todos_los_sistemas(tmp_path):
+    """En los estilos híbridos la placa va más adentro que el perfil: el cierre apoya igual sobre el perfil."""
+    import json
+    from flightcase.paths import bundled_resource
+    from flightcase.taller import estilos
+    _cargar(tmp_path, **{"L905-915Z": DOS_MITADES})
+    D = json.loads(bundled_resource("taller_parametros.json").read_text(encoding="utf-8"))
+    nombre = next(f["nombre"] for f in C.filas_actuales() if f["ref"] == "L905/915Z")
+    for estilo in ("hibrido_liviano", "baul_tapa_suelta", "anvil_absen", "rack_inclinado"):
+        res = calcular(dict(estilos.aplicar(dict(D), estilos.buscar(estilo), D), ref_cierre="L905/915Z"))
+        for op in (Opciones3D(), Opciones3D(abrir_tapa=200)):
+            malla = malla_3d(res, op)
+            y = {q: min(p.y for f in malla.faces if f.label.startswith(q) for p in f.vertices)
+                 for q in (nombre, "Perfil de cierre")}
+            assert y[nombre] <= y["Perfil de cierre"] - 2.5, (estilo, y)
+
+
+@pytest.mark.parametrize("estilo", [{}, {"forma": "slam"}])
+@pytest.mark.parametrize("ref,color", [("H1064Z", "zinc"), ("H1064K", "negro")])
+def test_la_terminacion_da_el_color(tmp_path, estilo, ref, color):
+    """La zincada y la negra comparten el modelo 3D, pero cada una se dibuja de su color."""
+    base = dict({"int_ancho": 700, "int_prof": 450, "int_alto_cuerpo": 350, "ref_manija": ref}, **estilo)
+    assert color in {f.color_group for f in malla_3d(calcular(base)).faces}     # simplificada
+    _cargar(tmp_path, H1064=MANIJA)
+    nombre = next(f["nombre"] for f in C.filas_actuales() if f["ref"] == ref)
+    m = malla_3d(calcular(base))
+    assert {f.color_group for f in m.faces if f.label == nombre} == {color}
+    if estilo:      # los tipos con otra forma no llevan herrajes a mano
+        return
+    a_mano = dict(base, ref_manija="", herrajes_manuales=[[ref, "frente", 350, 170, 0, 0]])
+    assert color in {f.color_group for f in malla_3d(calcular(a_mano)).faces}

@@ -1344,11 +1344,13 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     # ---- modelos 3D (STEP) de los herrajes elegidos: sólo cambian el dibujo ----
     from . import modelos3d as _m3
     geo["cierre_datos"] = cat.fila(ref_cierre)["datos"] if cat.existe(ref_cierre) else {}
-    geo["modelos"] = _m3.de_las_reglas(cat, {
+    refs_reglas = {
         "cierre": ref_cierre, "manija": ref_manija, "bisagra": "" if _piano else ref_bisagra, "plato": ref_plato,
         "cazoleta": ref_cazoleta, "pie": g("ref_pie", "") or "",
         **{f"rueda:{t_}": _ref_tipo(t_) for t_ in ("giratoria", "freno", "fija")},
-        **{f"esquinero:{e_['ref']}": e_["ref"] for e_ in _pz_esq if e_["ref"]}})
+        **{f"esquinero:{e_['ref']}": e_["ref"] for e_ in _pz_esq if e_["ref"]}}
+    geo["modelos"] = _m3.de_las_reglas(cat, refs_reglas)
+    geo["acabados"] = _m3.acabados(cat, refs_reglas)
     A += _m3.problemas(geo["modelos"])
 
     # ---- herrajes puestos a mano (herrajes_manuales.py): no están en flightcase.scad ----
