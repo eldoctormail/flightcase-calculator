@@ -1,0 +1,58 @@
+name: Completar instaladores
+
+# GitHub a veces no consigue una Mac libre y la versión se publica sin alguno de sus instaladores.
+# Cada hora se mira la última Release: si le falta alguno, se reintenta «Instaladores» para esa
+# versión. Se detiene solo cuando están los tres, a los 7 días de publicada, o si un instalador
+# falló por un error de verdad (ahí reintentar no sirve: hay que mirarlo).
+# Para apagarlo: Actions → Completar instaladores → ⋯ → Disable workflow.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency: completar-instaladores
+
+jobs:
+  completar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reintentar los que faltan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: repos/${{ github.repository }}
+        run: |
+          release="$(gh api "$R/releases/latest")"
+          tag="$(jq -r .tag_name <<<"$release")"
+          edad=$(( ( $(date +%s) - $(date -d "$(jq -r .published_at <<<"$release")" +%s) ) / 86400 ))
+          faltan=""
+          for final in -Windows-Instalador.exe -macOS-AppleSilicon.dmg -macOS-Intel.dmg; do
+            jq -e --arg f "$final" 'any(.assets[]; .state == "uploaded" and (.name | endswith($f)))' <<<"$release" >/dev/null || faltan+=" $final"
+          done
+          if [ -z "$faltan" ]; then echo "$tag tiene todos los instaladores."; exit 0; fi
+          echo "A $tag le falta:$faltan"
+          if [ "$edad" -ge 7 ]; then echo "Se publicó hace $edad días: no se reintenta más."; exit 0; fi
+
+          # La última ejecución hecha sobre la etiqueta de esa versión
+          run="$(gh api -X GET "$R/actions/workflows/instaladores.yml/runs" -f branch="$tag" -f per_page=1 --jq '.workflow_runs[0] // empty')"
+          if [ -z "$run" ]; then
+            echo "Se lanza Instaladores sobre $tag."
+            gh api -X POST "$R/actions/workflows/instaladores.yml/dispatches" -f ref="$tag"
+            exit 0
+          fi
+          id="$(jq -r .id <<<"$run")"
+          if [ "$(jq -r .status <<<"$run")" != completed ]; then echo "Ya se está compilando ($id)."; exit 0; fi
+          if [ "$(jq -r .conclusion <<<"$run")" = cancelled ]; then echo "La cancelaron a mano ($id): no se reintenta."; exit 0; fi
+          # Sin máquina, GitHub deja el trabajo «cancelled»; un error de verdad queda «failure»
+          errores="$(gh api "$R/actions/runs/$id/jobs" --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')"
+          if [ -n "$errores" ]; then echo "::warning::Falló de verdad: $errores. Hay que mirar la ejecución $id."; exit 0; fi
+          if [ "$(jq -r .run_attempt <<<"$run")" -ge 40 ]; then   # GitHub admite hasta 50 intentos
+            echo "Muchos intentos en $id: se lanza una ejecución nueva sobre $tag."
+            gh api -X POST "$R/actions/workflows/instaladores.yml/dispatches" -f ref="$tag"
+          else
+            echo "Se reintentan los trabajos que quedaron sin máquina ($id)."
+            gh api -X POST "$R/actions/runs/$id/rerun-failed-jobs"
+          fi

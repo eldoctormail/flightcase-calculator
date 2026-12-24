@@ -112,10 +112,14 @@ jobs:
         shell: bash
         env:
           VERSION_PEDIDA: ${{ github.event.inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ -n "$VERSION_PEDIDA" ]]; then V="$(echo "$VERSION_PEDIDA" | tr -d '[:space:]')"; V="${V#[vV]}"; V="${V#.}"; T="v$V"
           else T="$GITHUB_REF_NAME"; fi
           echo "ETIQUETA=$T" >> "$GITHUB_ENV"
+          # Las notas se generan una sola vez: en cada reintento se volvían a agregar abajo
+          NOTAS="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$T" --jq '.body // ""' 2>/dev/null)" || NOTAS=""
+          if [[ -z "$NOTAS" ]]; then echo "GENERAR_NOTAS=true"; else echo "GENERAR_NOTAS=false"; fi >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: out
@@ -123,7 +127,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: out/*
-          generate_release_notes: true
+          generate_release_notes: ${{ env.GENERAR_NOTAS }}
           # Al publicar desde «Run workflow» se crea la etiqueta vX.Y.Z en este commit
           tag_name: ${{ env.ETIQUETA }}
           target_commitish: ${{ github.sha }}
