@@ -608,7 +608,7 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
             ax.text(lx, ly, (f"REBAJE\n{fmt(c['w'])} x {fmt(c['h'])}\nprof. {fmt(float(rb[0]))}\ncara sup."
                                        if c["tipo"] == "rebaje" else
                                        f"{'MUESCA' if c.get('borde') else 'CALADO'}{chr(10) if c.get('borde', '')[:1] == 'x' else ' '}{c['tipo'].upper().replace(' A MANO', '').replace('_ACCESO', '')}\n{fmt(c['w'])} x {fmt(c['h'])}"
-                                       f"\nR{fmt(c['r'])}"), ha=ha_, va=va_, fontsize=7 if c["tipo"] == "rebaje" else 8,
+                                       f"\nR{fmt(c['r'])}"), ha=ha_, va=va_, zorder=2.5, fontsize=7 if c["tipo"] == "rebaje" else 8,
                     bbox=dict(fc="white", ec="none", pad=1))
             if acotar.get(c["tipo"]) is c:
                 if x0 > 0.05:
