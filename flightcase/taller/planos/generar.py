@@ -599,10 +599,16 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
                     fc="#eeeeee" if c["tipo"] == "rebaje" else "white", ec="black", lw=1.0,
                     ls="--" if c["tipo"] == "rebaje" else "-", hatch="..." if c["tipo"] == "rebaje" else "///"))
             rb = d["info"].get("rebaje", ["3"])
-            ax.text(c["cx"], c["cy"], (f"REBAJE\n{fmt(c['w'])} x {fmt(c['h'])}\nprof. {fmt(float(rb[0]))}\ncara sup."
+            # el rótulo de una muesca va al lado, hacia adentro de la pieza: encima taparía el corte
+            lx, ly, ha_, va_ = {"x0": (x0 + c["w"] + paso * 0.35, c["cy"], "left", "center"),
+                                "x1": (x0 - paso * 0.35, c["cy"], "right", "center"),
+                                "y0": (c["cx"], y0 + c["h"] + paso * 0.35, "center", "bottom"),
+                                "y1": (c["cx"], y0 - paso * 0.35, "center", "top")}.get(
+                c.get("borde"), (c["cx"], c["cy"], "center", "center"))
+            ax.text(lx, ly, (f"REBAJE\n{fmt(c['w'])} x {fmt(c['h'])}\nprof. {fmt(float(rb[0]))}\ncara sup."
                                        if c["tipo"] == "rebaje" else
-                                       f"{'MUESCA' if c.get('borde') else 'CALADO'} {c['tipo'].upper().replace(' A MANO', '').replace('_ACCESO', ' DE LA JUNTA')}\n{fmt(c['w'])} x {fmt(c['h'])}"
-                                       f"\nR{fmt(c['r'])}"), ha="center", va="center", fontsize=7 if c["tipo"] == "rebaje" else 8,
+                                       f"{'MUESCA' if c.get('borde') else 'CALADO'}{chr(10) if c.get('borde', '')[:1] == 'x' else ' '}{c['tipo'].upper().replace(' A MANO', '').replace('_ACCESO', '')}\n{fmt(c['w'])} x {fmt(c['h'])}"
+                                       f"\nR{fmt(c['r'])}"), ha=ha_, va=va_, fontsize=7 if c["tipo"] == "rebaje" else 8,
                     bbox=dict(fc="white", ec="none", pad=1))
             if acotar.get(c["tipo"]) is c:
                 if x0 > 0.05:
@@ -804,6 +810,7 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
         if len(lns) > 3:   # nota larga: letra un poco más chica para que no pise el pie de página
             lns = textwrap.wrap(txt_n, 192)
             fs_n, dy_n = 7.3, 0.0155
+            yn = 0.083
         for ln in lns:
             fig.text(0.06, yn, ln, fontsize=fs_n, color="#333")
             yn -= dy_n
