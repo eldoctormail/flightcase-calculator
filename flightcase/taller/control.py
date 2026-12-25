@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Tuple
 
 TOLERANCIA = 0.5        # mm: menos que esto es redondeo
 ANCHO_CIERRE = 50.0     # lo que ocupa un cierre o una bisagra a lo largo de la junta (mm)
-NOMBRES = {"manija": "manija", "cierre": "cierre", "agujero": "bulón o tornillo", "cazoleta": "cazoleta de rueda",
+NOMBRES = {"manija": "manija", "cierre": "cierre", "cierre_acceso": "cierre", "agujero": "bulón o tornillo", "cazoleta": "cazoleta de rueda",
            "encastre": "plato de apilado", "conector": "panel de conexiones"}
 
 

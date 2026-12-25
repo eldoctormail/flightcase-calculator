@@ -601,11 +601,12 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
             rb = d["info"].get("rebaje", ["3"])
             ax.text(c["cx"], c["cy"], (f"REBAJE\n{fmt(c['w'])} x {fmt(c['h'])}\nprof. {fmt(float(rb[0]))}\ncara sup."
                                        if c["tipo"] == "rebaje" else
-                                       f"{'MUESCA' if c.get('borde') else 'CALADO'} {c['tipo'].upper().replace(' A MANO', '')}\n{fmt(c['w'])} x {fmt(c['h'])}"
+                                       f"{'MUESCA' if c.get('borde') else 'CALADO'} {c['tipo'].upper().replace(' A MANO', '').replace('_ACCESO', ' DE LA JUNTA')}\n{fmt(c['w'])} x {fmt(c['h'])}"
                                        f"\nR{fmt(c['r'])}"), ha="center", va="center", fontsize=7 if c["tipo"] == "rebaje" else 8,
                     bbox=dict(fc="white", ec="none", pad=1))
             if acotar.get(c["tipo"]) is c:
-                cota_h(ax, 0, x0, y0 - paso * 0.6, y0)
+                if x0 > 0.05:
+                    cota_h(ax, 0, x0, y0 - paso * 0.6, y0)
                 if y0 > 0.05:       # una muesca abierta abajo arranca en el canto
                     cota_v(ax, 0, y0, x0 - paso * 0.6, x0)
             ax.plot([c["cx"]] * 2, [y0 - paso * 0.3, y0 + c["h"] + paso * 0.3], color="#888",
@@ -619,9 +620,9 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
                   f"esquina; no son pasantes. Van desde el canto lateral y empiezan a "
                   f"{fmt(min(c['cy'] - c['h'] / 2 for c in pz['calados'] if c['tipo'] == 'rebaje'))} mm "
                   "del canto de cada extremo." if t == "rebaje" else
-                  f"{n} calados de {t} iguales; se acota uno. Centros desde el borde izquierdo y desde abajo: "
+                  f"{n} calados de {t.replace('_acceso', ' de la junta')} iguales; se acota uno. Centros desde el borde izquierdo y desde abajo: "
                   + centros([c for c in pz["calados"] if c["tipo"] == t]) + "." if tocado else
-                  f"{n} calados de {t} iguales y simétricos; se acota uno.")
+                  f"{n} calados de {t.replace('_acceso', ' de la junta')} iguales y simétricos; se acota uno.")
                  for t, n in repetidos.items() if n > 1]
         cierres = sorted([m for m in pz["marcas"] if m["tipo"] == "cierre"], key=lambda m: m["x"])
         for m in cierres:

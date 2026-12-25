@@ -470,7 +470,10 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
         n = int(datos.get("remaches", 6) or 0)
         propias = _lista_perforaciones(datos)
         muesca = calado_partido.de_marca(por_panel_cal.get(pid, ()), Marca(pid, tipo, mx, my, 0, 0, plano)) \
-            if tipo == "cierre" and ex == 0 else None
+            if (tipo == "cierre" and ex == 0) or tipo == "cierre_acceso" else None
+        if muesca is not None and ex:
+            muesca = calado_partido.acostada(muesca)
+        tipo = tipo.replace("_acceso", "")
         if muesca is None and tipo == "cierre" and ex == 0 and datos.get("corte_tapa") and datos.get("corte"):
             propias = None      # de dos mitades, pero acá el calado fue entero al cuerpo: esos agujeros no van
         if propias is None and muesca is not None:      # dos mitades: remaches alrededor de cada muesca
@@ -543,7 +546,8 @@ def calcular(res: ResultadoTaller) -> Dict[str, List[Agujero]]:
             junta(m.panel, m.x + ex * (25 - m_alto), m.y, (ex, 0), True, datos_de(m, "cierre"), "cierre")
         elif m.tipo == "cierre_acceso":
             ex = 1 if m.texto == "+" else -1
-            junta(m.panel, m.x, m.y, (ex, 0), m.panel.startswith("cuerpo_"), datos_de(m, "cierre"), "cierre")
+            junta(m.panel, m.x, m.y, (ex, 0), m.panel.startswith("cuerpo_"), datos_de(m, "cierre"),
+                  "cierre_acceso")
         elif m.tipo == "manija_sup" or (m.tipo.startswith("herraje") and id(m) in man_de):
             col = man_de.get(id(m))
             if col is not None and (col.forma in ("rueda", "pie") or (col.forma == "logo" and col.fila.modo == "grabado")):

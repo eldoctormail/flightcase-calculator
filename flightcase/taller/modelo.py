@@ -850,12 +850,16 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     from . import calado_partido as _cp
     calados: List[Calado] = []
     _cie_partido = False
+    _cal_acc: List[Calado] = []
     if manijas and _man_emb:
         for p, x, y, w, h, _id in _manijas_pos:
             calados.append(Calado(p, "manija", x, y, w, h, E_manija_corte_radio, auto=_id))
     if _cie_emb:
         _cal_cie, _cie_partido = _cp.calados(marcas, por_id, _cie_corte, _cie_radio, _cie_tapa, cierre_m_sup, cierre_h_sup)
         calados += _cal_cie
+        if _acc and _cie_tapa > 0:      # los de la junta de la cubierta (o de las tapas de acceso)
+            _cal_acc = _cp.de_acceso(marcas, por_id, _cie_corte, _cie_radio, _cie_tapa, _j_acc)
+            calados += _cal_acc
     if E_rueda_agujero_d > 0 and (not _base or _bp) and not _caz:
         for n_r, c in zip(_vivas, ruedas_base):
             for ax in (-1, 1):
@@ -927,6 +931,8 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     perfiles = [Perfil(*p) for p in candidatos if p[2] >= TRAMO_MINIMO]
     if _cie_partido:
         _cp.anotar_perfiles(perfiles, (_perfil_macho, _perfil_hembra), _cie_corte[0])
+    if _cal_acc:
+        _cp.anotar_perfiles(perfiles, (_perfil_macho, _perfil_hembra), _cie_corte[0], juntas=True)
 
     # ---- herrajes ----
     _n_cierres = len([m for m in marcas if (m.tipo == "cierre" and por_id[m.panel].grupo == "cuerpo")
@@ -1135,7 +1141,8 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
             a, b = calados[i], calados[j]
             if (a.panel == b.panel and a.tipo != "agujero" and b.tipo != "agujero"
                     and abs(a.cx - b.cx) < (a.ancho + b.ancho) / 2 + 10 and abs(a.cy - b.cy) < (a.alto + b.alto) / 2 + 10):
-                A.append(s("En ", por_id[a.panel].nombre, " el calado de ", a.tipo, " queda a menos de 10 mm del de ", b.tipo,
+                A.append(s("En ", por_id[a.panel].nombre, " el calado de ", a.tipo.replace("_acceso", ""), " queda a menos de 10 mm del de ",
+                           b.tipo.replace("_acceso", ""),
                            ": se pisan. Mové la manija (manija_centro_desde_arriba), los cierres (cierre_margen) o elegí herrajes más chicos."))
     for e in extras:
         if not ce(e[0]):
@@ -1198,6 +1205,9 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         A.append(_cp.aviso_entero(nom(ref_cierre, "Cierre")))
     if _cie_emb and not _cie_partido and _y_cierre_cuerpo - 2 - _cie_corte[1] < (_y_cierre2_cuerpo + 2 + _cie_corte[1] + 10 if _2t else _ala_arista + 10):
         A.append("El calado del cierre embutido no entra en la pared del cuerpo: el cuerpo es muy bajo para ese cierre.")
+    if _cie_emb and not _cal_acc and any(m.tipo == "cierre_acceso" for m in marcas):
+        A.append(s("Los cierres de la junta de ", "la cubierta" if _cub else "las tapas de acceso", " son embutidos y su calado "
+                   "no está en los planos ni en los DXF: marcalo con la pieza o usá un cierre de dos mitades."))
     if encastres and E_encastre_profundidad > int_alto_tapa - 5:
         A.append(s("El plato de apilado (", E_encastre_profundidad, " mm) no entra en la tapa: el interior de la tapa tiene ",
                    int_alto_tapa, " mm. Subí int_alto_tapa o usá un plato más bajo."))

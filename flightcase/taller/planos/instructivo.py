@@ -686,6 +686,11 @@ def armar_pasos(d, piezas):
                    + (" cierres" if len(acc_m) > 1 else " cierre") + " por costado en la junta, a "
                    + " y ".join(fmt(m["y"]) for m in acc_m)
                    + " mm del borde inferior del panel (ver planos); la palanca en la parte fija.")
+    mj = next((c for c in d["calados"].get("cuerpo_izq", []) + d["calados"].get("cuerpo_der", [])
+               if c["tipo"] == "cierre_acceso"), None)
+    if mj:
+        txt.append(f"Esos cierres llevan su muesca en los cantos de la junta: cortá ahí los dos perfiles de la junta, "
+                   f"{fmt(mj['h'])} mm centrados en cada cierre.")
     mu = next(((pid, c) for pid, cs in d["calados"].items() for c in cs
                if c["tipo"] == "cierre" and c.get("borde") and d["paneles"][pid]["grupo"] == "cuerpo"), None)
     if mu:
