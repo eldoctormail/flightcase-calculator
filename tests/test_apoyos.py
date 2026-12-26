@@ -31,7 +31,7 @@ def test_patines_a_lo_largo_con_tornillos():
     r2 = calcular({"patines": 2, "patin_sentido": "largo", "ruedas": 4})
     pat2 = r2.valores["geo"]["apoyos"]["patines"]
     assert all(p[3] - p[1] > p[2] - p[0] for p in pat2)
-    assert any("patines y también ruedas" in a for a in r2.avisos)
+    assert any("patines pisan la placa de las ruedas" in a for a in r2.avisos)
 
 
 def test_patas_de_mesa_en_la_tapa_y_bajo_el_cuerpo():

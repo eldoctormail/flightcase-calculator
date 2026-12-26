@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from .geometria import Malla3D
 from .malla import DimensionCallout3D, Point3D, PolygonFace3D, Segment3D, WireframeMesh3D
@@ -56,13 +56,45 @@ class Tapa:
     signo: int           # hacia dónde queda la tapa sobre ese eje
     plano: float         # coordenada del plano de cierre sobre `eje`
     bisagra: bool = True  # False: se saca deslizándola (la tapa de abajo de un case parado)
+    # plano de cierre inclinado (rack para consola): un punto del borde de adelante y la normal hacia
+    # la tapa; `plano` es entonces la altura del cierre atrás, donde están las bisagras
+    punto: Optional[Tuple[float, float, float]] = None
+    normal: Optional[Tuple[float, float, float]] = None
+
+    # tapas slam: cada tapa u hoja plana con su caja y su bisagra (formas._slam)
+    hojas: List[Dict[str, Any]] = field(default_factory=list)
+
+    def distancia(self, c: Sequence[float]) -> float:
+        """Cuánto está `c` del lado de la tapa (negativo: del lado del cuerpo)."""
+        if self.punto is not None and self.normal is not None:
+            return sum((a - b) * n for a, b, n in zip(c, self.punto, self.normal))
+        return (c[self.eje] - self.plano) * self.signo
 
 
 def tapas_del_case(res: ResultadoTaller) -> List[Tapa]:
-    """Las tapas del case con su plano de cierre (mismas transformaciones que _ubicador)."""
+    """Las tapas del case con su plano de cierre (mismas transformaciones que _ubicador).
+    Vacía en los que no tienen tapa (funda de rack, base de ruedas suelta)."""
     v, geo = res.valores, res.valores["geo"]
+    if geo.get("forma") and "tapa" not in (geo.get("mover") or {}):
+        return []
+    inclinado = geo.get("plano")
+    if inclinado:
+        p0, e2, S = inclinado["p0"], inclinado["e2"], inclinado["S"]
+        return [Tapa(1, "Tapa", 2, 1, p0[2] + e2[2] * S, punto=tuple(p0), normal=tuple(inclinado["e3"]))]
+    slam = (geo.get("slam") or {}).get("hojas_3d")
+    if slam:
+        por_tapa: Dict[int, List[Dict[str, Any]]] = {}
+        for h in slam:
+            por_tapa.setdefault(h["tapa"], []).append(h)
+        out = []
+        for n, hojas in sorted(por_tapa.items())[:2]:
+            eje = next(i for i in range(3) if hojas[0]["fuera"][i])
+            signo = 1 if hojas[0]["fuera"][eje] > 0 else -1
+            out.append(Tapa(n, hojas[0]["nombre"], eje, signo, hojas[0]["caja"][0 if signo > 0 else 1][eje],
+                            bisagra=hojas[0]["bisagra"] is not None, hojas=hojas))
+        return out
     Z = v["ext_alto"]
-    zc1, zc2 = geo["z_cierre"], geo["z_cierre2"]
+    zc1, zc2 = geo["z_cierre"], geo.get("z_cierre2", 0.0)
     dos = bool(geo.get("dos_tapas"))
     if geo.get("horizontal"):
         t = [Tapa(1, "Tapa izquierda", 0, -1, Z - zc1), Tapa(2, "Tapa derecha", 0, 1, Z - zc2)]
@@ -78,9 +110,25 @@ def _centro(puntos: Sequence[Point3D]) -> Tuple[float, float, float]:
     return (sum(p.x for p in puntos) / n, sum(p.y for p in puntos) / n, sum(p.z for p in puntos) / n)
 
 
-def _de_que_tapa(c: Sequence[float], tapas: Sequence[Tapa]) -> int:
+def _hoja_en(pts: Sequence[Point3D], t: Tapa) -> Optional[int]:
+    """La hoja de una tapa slam a la que pertenece una pieza entera: la placa y lo que lleva puesto
+    (bisagra, cierre, tope). El marco y los esquineros, que asoman del contorno, quedan en el cuerpo."""
+    c = _centro(pts)
+    for i, h in enumerate(t.hojas):
+        (lo, hi), eje = h["caja"], t.eje
+        if all(lo[k] - 7 < getattr(p, "xyz"[k]) < hi[k] + 7 for p in pts for k in range(3) if k != eje) and lo[eje] - 10 < c[eje] < hi[eje] + 10 \
+                and (c[eje] - t.plano) * t.signo > TOL:
+            return i
+    return None
+
+
+def _de_que_tapa(pts: Sequence[Point3D], tapas: Sequence[Tapa]) -> int:
+    c = _centro(pts)
     for t in tapas:
-        if (c[t.eje] - t.plano) * t.signo > TOL:
+        if t.hojas:
+            if _hoja_en(pts, t) is not None:
+                return t.numero
+        elif t.distancia(c) > TOL:
             return t.numero
     return 0
 
@@ -124,6 +172,7 @@ class _Grupo:
     categoria: str
     cajon: Optional[int] = None
     corredera: bool = False
+    hoja: int = 0
 
 
 class VistaCase:
@@ -144,8 +193,8 @@ class VistaCase:
             if not caras:
                 continue
             es_int = 0 <= malla.interior_desde <= i
-            c = _centro([p for f in caras for p in f.vertices])
-            g = _Grupo(so.desde, so.hasta, _de_que_tapa(c, self.tapas), _categoria(so.color, so.nombre, es_int))
+            pts = [p for f in caras for p in f.vertices]
+            g = _Grupo(so.desde, so.hasta, _de_que_tapa(pts, self.tapas), _categoria(so.color, so.nombre, es_int))
             if es_int:
                 g.cajon = _numero_cajon(so.nombre)
                 g.corredera = "corredera" in so.nombre
@@ -154,14 +203,17 @@ class VistaCase:
                 cubiertas[j] = True
         for j, f in enumerate(malla.faces):        # caras sueltas (no deberían quedar)
             if not cubiertas[j]:
-                c = _centro(f.vertices)
-                self.grupos.append(_Grupo(j, j + 1, _de_que_tapa(c, self.tapas),
+                self.grupos.append(_Grupo(j, j + 1, _de_que_tapa(f.vertices, self.tapas),
                                           _categoria(f.color_group, f.label, False)))
         self._caja = self.caja_paneles()
-        self.tapa_segmento = [_de_que_tapa(_centro((s.p1, s.p2)), self.tapas) for s in malla.segments]
+        self.tapa_segmento = [_de_que_tapa((s.p1, s.p2), self.tapas) for s in malla.segments]
         # bisagra de cada tapa: arriba (o atrás, en un case parado), en el borde de la propia tapa
         self.bisagras: Dict[int, Tuple[int, float]] = {}
         for t in self.tapas:
+            if t.hojas:
+                for g in self.grupos:
+                    if g.tapa == t.numero:
+                        g.hoja = _hoja_en([p for f in malla.faces[g.desde:g.hasta] for p in f.vertices], t) or 0
             b = 1 if t.eje == 2 else 2
             vals = [getattr(p, "xyz"[b]) for g in self.grupos if g.tapa == t.numero
                     for f in malla.faces[g.desde:g.hasta] for p in f.vertices]
@@ -196,9 +248,18 @@ class VistaCase:
             if t.numero not in self.bisagras or estado.tapas[i] > 0 or estado.tapas_ocultas[i] \
                     or estado.seccion == "cuerpo":
                 continue
+            if t.hojas:                  # una tapa plana no tiene alto
+                continue
+            k = 0.7 * sep
+            if t.punto is not None and t.normal is not None:     # el alto de la tapa va perpendicular al cierre
+                h = max((t.distancia((p.x, p.y, p.z)) for g in self.grupos if g.tapa == t.numero and g.categoria == "paneles"
+                         for f in self.malla.faces[g.desde:g.hasta] for p in f.vertices), default=0.0)
+                q = [c + n * h for c, n in zip(t.punto, t.normal)]
+                out.append(DimensionCallout3D(P(*t.punto), P(*q), f"{t.nombre}: {fmt_(h)} mm", h, (-k, -k, 0.0),
+                                              "lid_height"))
+                continue
             borde = hi[t.eje] if t.signo > 0 else lo[t.eje]
             h = abs(borde - t.plano)
-            k = 0.7 * sep
             # sobre una arista que no use la cota del alto total, y corrida hacia afuera
             base, off = {2: ([a.x, a.y, 0.0], (-k, -k, 0.0)),     # case parado: arista de adelante a la izq.
                          1: ([b.x, 0.0, b.z], (k, 0.0, k)),       # frontal: arista de arriba a la der.
@@ -229,7 +290,30 @@ class VistaCase:
         return out
 
     # ------------------------------------------------------------------ transformación
-    def _movimiento(self, tapa: int, estado: EstadoVista):
+    @staticmethod
+    def _girar_hoja(t: Tapa, hoja: int, f: float):
+        """Una puerta o tapa slam gira hacia afuera sobre su propia bisagra."""
+        h = t.hojas[hoja]
+        punto, k = h["bisagra"]
+        lo, hi = h["caja"]
+        r = [(a + b) / 2 - q for a, b, q in zip(lo, hi, punto)]
+
+        def cruz(a, b):
+            return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+        sentido = 1 if sum(x * y for x, y in zip(cruz(k, r), h["fuera"])) > 0 else -1
+        phi = math.radians(sentido * ANGULO_ABIERTA * f)
+        co, si = math.cos(phi), math.sin(phi)
+
+        def girar(q):
+            kq, kd = cruz(k, q), sum(x * y for x, y in zip(k, q)) * (1 - co)
+            return tuple(q[i] * co + kq[i] * si + k[i] * kd for i in range(3))
+
+        def mover(p: Point3D) -> Point3D:
+            q = girar((p.x - punto[0], p.y - punto[1], p.z - punto[2]))
+            return Point3D(q[0] + punto[0], q[1] + punto[1], q[2] + punto[2])
+        return mover, girar
+
+    def _movimiento(self, tapa: int, estado: EstadoVista, hoja: int = 0):
         """Función punto/normal -> punto/normal para una tapa abierta (o None si está cerrada)."""
         if tapa == 0 or tapa > len(estado.tapas):
             return None
@@ -246,6 +330,8 @@ class VistaCase:
             def mover(p: Point3D) -> Point3D:
                 return Point3D(p.x + d[0], p.y + d[1], p.z + d[2])
             return mover, (lambda n: n)
+        if t.hojas:
+            return self._girar_hoja(t, hoja, f)
         phi = math.radians(t.signo * ANGULO_ABIERTA * f)
         co, si = math.cos(phi), math.sin(phi)
 
@@ -270,7 +356,7 @@ class VistaCase:
 
     def aplicar(self, estado: EstadoVista) -> WireframeMesh3D:
         m = self.malla
-        movs = {t.numero: self._movimiento(t.numero, estado) for t in self.tapas}
+        movs = {(t.numero, h): self._movimiento(t.numero, estado, h) for t in self.tapas for h in range(len(t.hojas) or 1)}
         ocultas = {t.numero for t in self.tapas
                    if t.numero <= len(estado.tapas_ocultas) and estado.tapas_ocultas[t.numero - 1]}
         caras: List[PolygonFace3D] = []
@@ -279,7 +365,7 @@ class VistaCase:
                 continue
             if (estado.seccion == "cuerpo" and g.tapa) or (estado.seccion == "tapas" and not g.tapa):
                 continue
-            mov = movs.get(g.tapa)
+            mov = movs.get((g.tapa, g.hoja))
             dy = 0.0
             if g.cajon is not None:
                 dy = -self.recorridos.get(g.cajon, 0.0) * max(0.0, min(1.0, estado.cajones.get(g.cajon, 0.0)))
@@ -298,7 +384,10 @@ class VistaCase:
                 if tapa in ocultas or (estado.seccion == "cuerpo" and tapa) or \
                         (estado.seccion == "tapas" and not tapa):
                     continue
-                mov = movs.get(tapa)
+                hoja = 0
+                if tapa and self.tapas[tapa - 1].hojas:
+                    hoja = _hoja_en((s.p1, s.p2), self.tapas[tapa - 1]) or 0
+                mov = movs.get((tapa, hoja))
                 if mov is not None:
                     s = Segment3D(mov[0](s.p1), mov[0](s.p2), s.style, s.color_group, s.label, s.wall_index)
                 segmentos.append(s)

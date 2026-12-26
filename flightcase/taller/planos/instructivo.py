@@ -931,10 +931,13 @@ def generar_instructivo(ruta, d, piezas, laminas, render_final, pasos):
         n = sum(p["cant"] for p in d["perfiles"] if p["perfil"] == tp)
         fig.text(0.63, y, f"• {tp}: {n} tramos", fontsize=8.5)
         y -= 0.026
+    juntos = {}          # el mismo herraje en varios lugares del case va en un solo renglón
     for h in d["herrajes"]:
+        juntos[h["nombre"]] = juntos.get(h["nombre"], 0) + h["cant"]
+    for nombre_h, cant_h in juntos.items():
         if y < 0.06:
             break
-        fig.text(0.63, y, f"• {h['nombre']}: {h['cant']}", fontsize=8.5)
+        fig.text(0.63, y, f"• {nombre_h}: {cant_h}", fontsize=8.5)
         y -= 0.026
     fig.text(0.03, 0.02, "Las láminas usan un color neutro para distinguir los paneles. "
                          "En naranja, lo que se agrega en cada paso.", fontsize=8, color="#777")

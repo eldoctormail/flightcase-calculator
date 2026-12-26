@@ -104,7 +104,18 @@ def leer_asignaciones(texto: str) -> Dict[str, Any]:
 
 
 def leer_proyecto(ruta: Union[str, Path]) -> Dict[str, Any]:
-    return leer_asignaciones(Path(ruta).read_text(encoding="utf-8"))
+    """Los parámetros de un case. ValueError si el archivo no es un case (vacío, dañado o de otra cosa):
+    si no, se abriría un case con las medidas por defecto y al guardarlo se perdería el archivo."""
+    try:
+        texto = Path(ruta).read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError("el archivo está dañado o no es un case.") from None
+    valores = leer_asignaciones(texto)
+    if "flightcase" not in _sin_comentarios(texto):
+        from .modelo import parametros_por_defecto
+        if not set(valores) & set(parametros_por_defecto()):
+            raise ValueError("el archivo está vacío, dañado o no es un case.")
+    return valores
 
 
 def _decimal(v: float) -> str:
