@@ -456,7 +456,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         marcas.setdefault(m.panel, []).append(m)
     hib = geo["hibrido"]
     s = geo["cierre_saliente"]
-    abierto = op.abrir_tapa > 0 or ex > 0
+    abierto = op.abrir_tapa > 0 or ex > 0 or op.cubierta_abierta > 0
     manuales = v.get("manuales")
     man_panel: Dict[str, list] = {}
     en_mitades: Dict[str, list] = {}
@@ -536,7 +536,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             centro_c = _sum(o, _mul(u, c.cx), _mul(vv, c.cy))
             propio = id(c) in man_ids       # los puestos a mano llevan el modelo de su artículo
             if c.borde and k.visible(P_CIERRES) and id(c) not in con_modelo and (propio or _de_reglas(geo, "cierre") is None):
-                _cazoleta_partida(k, geo, o, u, vv, n, c, grupo.startswith("tapa"),
+                _cazoleta_partida(k, geo, o, u, vv, n, c, grupo.startswith("tapa") or p.id.startswith("acceso_"),
                                   col_m(c, P_CIERRES, tono_de(c, "cierre")), s_p)
             uso_c = {"encastre": "plato", "cazoleta": "cazoleta", "manija": "manija"}.get(c.tipo.split(" ")[0])
             paso_c = P_MANIJAS if uso_c == "manija" else P_RUEDAS
@@ -603,10 +603,18 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                     _modelo_en_cara(k, art, _sum(o, _mul(u, m.x), _mul(vv, m.y + d * dy), _mul(fuera, saliente)),
                                     u, _mul(vv, d), fuera,
                                     col_m(m, P_CIERRES, _tono(geo, "cierre") if m.tipo == "cierre" else "cierre"))
+            elif art is not None and m.tipo == "cierre_acceso" and abierto and \
+                    calado_partido.de_marca(calados.get(p.id, []), m) is not None:
+                if k.visible(P_CIERRES):
+                    _mitad_cierre(k, geo, art, o, u, vv, fuera, calado_partido.de_marca(calados[p.id], m),
+                                  "cuerpo" if m.panel.startswith("cuerpo_") else "tapa",
+                                  k.color(P_CIERRES, _tono(geo, "cierre")), s)
             elif art is not None and m.tipo == "cierre_acceso":
                 if m.panel in ("cuerpo_izq", "cuerpo_der") and k.visible(P_CIERRES):
                     d = 1 if m.texto == "+" else -1
                     junta = geo["cierre_m_alto"] - geo["cierre_m_sup"] + geo["j_acc"] / 2
+                    if calado_partido.de_marca(calados.get(p.id, []), m) is not None:   # el centro del calado, no la junta
+                        junta += _centro_cierre(geo["modelos"]["cierre"]["datos"])
                     _modelo_en_cara(k, art, _sum(o, _mul(u, m.x + d * junta), _mul(vv, m.y), _mul(fuera, s)), vv,
                                     _mul(u, d), fuera, k.color(P_CIERRES, _tono(geo, "cierre")))
             elif art is not None and m.tipo == "pie":
@@ -827,8 +835,12 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                 if (ver_cub if es_h else ver_fija):
                     col = "resalte" if op.resaltar_que in ("perfiles", "junta") else k.color(P_AROS, "profile")
                     dy = cl if es_h else 0.0
-                    k.bloque(x, x + t + s, y0 + dy, y0 + largo + dy, z0, z0 + geo["L_zc"], col,
-                             ComponentLayer.BASE_ALU, "Junta de acceso")
+                    # cortada en los cierres de dos mitades, como los aros (las bocas, sin explotar)
+                    x_ = -s if cara == "izq" else X - t
+                    for q, a, b, c in calado_partido.tramos_perfil((x_, y0, z0), (1, 0, 0), (0, 1, 0), (0, 0, 1),
+                                                                   t + s, largo, geo["L_zc"], bocas):
+                        k.bloque(x + q[0] - x_, x + q[0] - x_ + a, q[1] + dy, q[1] + b + dy, q[2], q[2] + c, col,
+                                 ComponentLayer.BASE_ALU, "Junta de acceso")
 
     # Ruedas y pies bajo el piso (case parado)
     lift_pie = desplaz["tapa2"] if geo["dos_tapas"] else 0.0
@@ -1041,9 +1053,12 @@ def _cazoleta_partida(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec
     """La mitad de la cazoleta de un cierre de dos mitades (sin modelo 3D): reborde, fondo y paredes,
     desde la muesca hasta la línea de cierre."""
     datos = (geo.get("cierre_datos") or {})
+    luz = geo["cierre_h_sup" if tapa else "cierre_m_sup"]
+    if c.borde[0] == "x":       # en la junta de la cubierta: acostado
+        c, u, v, luz = calado_partido.acostada(c), v, u, geo["j_acc"] / 2
     prof, reb, e = float(datos.get("prof") or 13), 12.0, 1.2
     d = 1 if c.borde == "y1" else -1
-    junta = c.cy + d * (c.alto / 2 + geo["cierre_h_sup" if tapa else "cierre_m_sup"])
+    junta = c.cy + d * (c.alto / 2 + luz)
     fondo = c.cy - d * c.alto / 2
     o = _sum(o, _mul(n, -saliente))       # el reborde apoya sobre el perfil y lo tapa
     x0, x1 = c.cx - c.ancho / 2, c.cx + c.ancho / 2
@@ -1067,10 +1082,13 @@ def _mitad_cierre(k: _Constructor, geo: dict, art, o: Vec, u: Vec, v: Vec, fuera
     """La mitad del modelo de un cierre que va en este panel, ubicada por su muesca `c`."""
     datos = datos or geo["modelos"]["cierre"]["datos"]
     tapa = grupo.startswith("tapa")
+    luz = geo["cierre_h_sup" if tapa else "cierre_m_sup"]
+    if c.borde[0] == "x":
+        c, u, v, luz = calado_partido.acostada(c), v, u, geo["j_acc"] / 2
     canto = 1 if c.borde == "y1" else -1
-    junta = c.cy + canto * (c.alto / 2 + geo["cierre_h_sup" if tapa else "cierre_m_sup"])
+    junta = c.cy + canto * (c.alto / 2 + luz)
     d = -canto if tapa else canto           # del cuerpo a la tapa
-    y = junta + d * (float(datos["corte_tapa"]) - float(datos["corte"][1]) / 2)
+    y = junta + d * _centro_cierre(datos)
     _modelo_en_cara(k, art, _sum(o, _mul(u, c.cx), _mul(v, y), _mul(fuera, saliente)), u, _mul(v, d),
                     fuera, color, parte="tapa" if tapa else "cuerpo")
 
@@ -1086,7 +1104,11 @@ def _abrir_cantos(k: _Constructor, o: Vec, u: Vec, v: Vec, muescas) -> None:
     """Saca del canto del panel recién dibujado (el último sólido) los tramos donde se abren las muescas."""
     import numpy as np
     so = k.solidos[-1] if muescas else None
+    u0, v0 = u, v
     for c in muescas:
+        u, v = u0, v0
+        if c.borde[0] == "x":
+            c, u, v = calado_partido.acostada(c), v0, u0
         y = c.cy + c.alto / 2 * (1 if c.borde == "y1" else -1)
         a, b = (np.array(_xyz(k._p(_sum(o, _mul(u, c.cx + sg * c.ancho / 2), _mul(v, y)), False))) for sg in (-1, 1))
         eje = (b - a) / c.ancho
@@ -1293,12 +1315,17 @@ def _modelo_en_cara(k: _Constructor, art, centro: Vec, u: Vec, v: Vec, fuera: Ve
     k.modelo(mod, orient, local, color, ComponentLayer.BASE_ALU, nombre, parte)
 
 
+def _centro_cierre(datos: dict) -> float:
+    """Del centro del calado de un cierre de dos mitades a la junta (negativo: queda del lado del cuerpo)."""
+    return float(datos["corte_tapa"]) - float(datos["corte"][1]) / 2
+
+
 def _lugar_cierre(geo: dict, tipo: str, s: float, muesca=None) -> Tuple[float, float]:
     """(alto, saliente) del centro del modelo de un cierre o bisagra respecto de su marca en el
     cuerpo: uno embutido va en su calado; los de superficie, sobre el perfil, centrados en la junta."""
     datos = geo["modelos"][tipo]["datos"]
     if muesca is not None:      # de dos mitades: el calado cruza la junta
-        return geo["cierre_m_alto"] + float(datos["corte_tapa"]) - float(datos["corte"][1]) / 2, s     # apoyado sobre el perfil
+        return geo["cierre_m_alto"] + _centro_cierre(datos), s     # apoyado sobre el perfil
     if tipo == "cierre" and datos.get("tipo") == "embutido" and datos.get("corte"):
         return -2.0 - float(datos["corte"][1]) / 2, 0.0
     return geo["cierre_m_alto"], s

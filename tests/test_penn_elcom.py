@@ -539,3 +539,75 @@ def test_la_terminacion_da_el_color(tmp_path, estilo, ref, color):
         return
     a_mano = dict(base, ref_manija="", herrajes_manuales=[[ref, "frente", 350, 170, 0, 0]])
     assert color in {f.color_group for f in malla_3d(calcular(a_mano)).faces}
+
+
+# ---------------------------------------------------------------- cierres de la junta de la cubierta (rack de audio)
+
+def _rack_de_audio(**extra):
+    from flightcase.taller import estilos
+    from flightcase.taller.modelo import parametros_por_defecto
+    D = parametros_por_defecto()
+    return dict(estilos.aplicar(dict(D), estilos.buscar("rack_audio"), D, con_medidas=True), ref_cierre="L905/915Z", **extra)
+
+
+def test_los_cierres_de_la_cubierta_llevan_su_calado():
+    from flightcase.taller import produccion as PR
+    from flightcase.taller.control import calados_fuera
+    from flightcase.taller.perforaciones import calcular as perforar
+    from flightcase.taller.planos import generar as gen
+    from flightcase.taller.peso import _area_calado
+    res = calcular(_rack_de_audio())
+    ancho = {p.id: p.ancho for p in res.paneles}
+    acc = [c for c in res.calados if c.tipo == "cierre_acceso"]
+    assert {c.panel: c.borde for c in acc} == {"cuerpo_izq": "x0", "acceso_izq": "x1", "cuerpo_der": "x1", "acceso_der": "x0"}
+    assert len(acc) == 8 and {(c.ancho, c.alto) for c in acc} == {(50, 78), (24, 78)}       # con los 8 de la junta, 82
+    assert all(c.cx + c.ancho / 2 == ancho[c.panel] if c.borde == "x1" else c.cx == c.ancho / 2 for c in acc)
+    assert not calados_fuera(res)
+    assert all("cortar 78 mm" in p.descripcion for p in res.perfiles if p.descripcion.startswith("Junta"))
+    # el borde del DXF cierra y sigue todas las muescas
+    d = PR.datos(res)
+    piezas = gen.agrupar_piezas(d)
+    assert next(p["cant"] for p in piezas if "acceso_izq" in p["ids"]) == 2
+    for pz in piezas:
+        cals = pz["calados"]
+        dxf = PR.panel_dxf(pz["w"], pz["h"], cals)
+        assert _cierra(_contorno_dxf(dxf)), pz["nombre"]
+        prof = [c["w"] if c["borde"][0] == "x" else c["h"] for c in cals if c.get("borde")]
+        sin = PR.panel_dxf(pz["w"], pz["h"], [c for c in cals if not c.get("borde")])
+        assert PR.largo_contornos(dxf) - PR.largo_contornos(sin) == pytest.approx(sum(2 * h - 32 + 8 * np.pi for h in prof), abs=0.1)
+    # ningún remache cae en la muesca y cada mitad tiene los suyos
+    ag = perforar(res)
+    for c in acc:
+        dentro = [a for a in ag[c.panel] if abs(a.x - c.cx) < c.ancho / 2 and abs(a.y - c.cy) < c.alto / 2]
+        cerca = [a for a in ag[c.panel] if a.d == 5.2 and abs(a.x - c.cx) < 50 and abs(a.y - c.cy) < 50]
+        assert not dentro and len(cerca) >= 3
+    # 3D y STEP: paneles cerrados, con el volumen de la placa menos los calados, y la junta en tramos
+    avisos = []
+    malla = malla_3d(res)
+    cs = cuerpos(malla, avisos)
+    assert not avisos and all(c.cerrado for c in cs)
+    for p in res.paneles:
+        if p.id in {c.panel for c in acc}:
+            area = p.ancho * p.alto - sum(_area_calado(k) for k in res.calados if k.panel == p.id)
+            assert next(c for c in cs if c.nombre == p.nombre).volumen() == pytest.approx(area * 10, rel=2e-3)
+    assert sum(1 for s in malla.solidos if s.nombre == "Junta de acceso") == 12
+
+
+def test_modelo_del_cierre_de_la_cubierta_centrado_en_su_calado(tmp_path):
+    _cargar(tmp_path, **{"L905-915Z": PARTIDO})
+    res = calcular(_rack_de_audio())
+    nombre = next(f["nombre"] for f in C.filas_actuales() if f["ref"] == "L905/915Z")
+    geo = res.valores["geo"]
+    junta = 1120 - geo["olc"] - geo["a_acc"] - geo["j_acc"] / 2
+    centros = [m.matriz[2][3] for m in malla_3d(res).modelos if m.nombre == nombre]
+    assert sum(1 for z in centros if z == pytest.approx(junta + 28 - 41, abs=0.6)) == 4
+    # con la cubierta levantada cada mitad va con su parte
+    abierta = malla_3d(res, Opciones3D(cubierta_abierta=250))
+    assert not [m for m in abierta.modelos if m.nombre == nombre]
+
+
+def test_avisa_si_el_cierre_de_la_cubierta_no_tiene_calado():
+    ref = next(f["ref"] for f in C.incluido() if f["categoria"] == "cierre" and f["datos"].get("tipo") == "embutido"
+               and not f["datos"].get("corte_tapa"))
+    aviso = lambda r: any("Los cierres de la junta de la cubierta son embutidos" in a for a in calcular(dict(_rack_de_audio(), ref_cierre=r)).avisos)
+    assert aviso(ref) and not aviso("L905/915Z") and not aviso("")

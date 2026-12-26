@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .modelo import ResultadoTaller
 from .perforaciones import capa_valida
 
-CLAVE_DE_TIPO = {"cierre": "cierre", "manija": "manija", "cazoleta": "cazoleta", "encastre": "plato"}
+CLAVE_DE_TIPO = {"cierre": "cierre", "cierre_acceso": "cierre", "manija": "manija", "cazoleta": "cazoleta", "encastre": "plato"}
 PUNTOS_OVALO = 72
 
 

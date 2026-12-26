@@ -7,12 +7,14 @@ se marca con ``corte_tapa``: cuántos mm del alto del calado quedan del lado de 
 cada panel lleva una muesca abierta en el canto de la junta, y el perfil de cierre se corta a ese ancho.
 
 Una muesca es un ``Calado`` con ``borde`` ("y0" o "y1", el canto del panel donde se abre); su
-rectángulo termina justo en ese canto.
+rectángulo termina justo en ese canto. Los cierres de la junta de la cubierta (o de las tapas de
+acceso) van acostados: su muesca se abre en un canto vertical ("x0" o "x1").
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 Punto = Tuple[float, float]
@@ -53,6 +55,30 @@ def mitad(m: Any, panel: Any, corte: Sequence[float], radio: float, hondo: float
                   auto=getattr(m, "auto", ""))
 
 
+def acostada(c: Any):
+    """La misma muesca con los ejes del panel cambiados (x por y): una de canto vertical queda como las demás."""
+    return replace(c, cx=c.cy, cy=c.cx, ancho=c.alto, alto=c.ancho, borde="y" + c.borde[1])
+
+
+def de_acceso(marcas: Sequence[Any], paneles: Dict[str, Any], corte: Sequence[float], radio: float,
+              corte_tapa: float, luz: float) -> List[Any]:
+    """Las muescas de los cierres de la junta de la cubierta: una parte en el panel fijo y la otra en el que
+    sale (el lado de la tapa). `luz`: lo que separa los cantos de los dos paneles."""
+    from .modelo import Calado
+    out = []
+    for m in marcas:
+        if m.tipo != "cierre_acceso" or m.panel not in paneles:
+            continue
+        p = paneles[m.panel]
+        hondo = (float(corte[1]) - corte_tapa if m.panel.startswith("cuerpo_") else corte_tapa) - luz / 2
+        if hondo <= 0:
+            continue
+        fin = m.texto == "+"
+        out.append(Calado(p.id, "cierre_acceso", p.ancho - hondo / 2 if fin else hondo / 2, m.y, hondo, float(corte[0]),
+                          radio, "x1" if fin else "x0", auto=getattr(m, "auto", "")))
+    return out
+
+
 def entero(m: Any, corte: Sequence[float], radio: float, tipo: str = "cierre"):
     """El calado de siempre: todo en el cuerpo, 2 mm debajo del perfil."""
     from .modelo import Calado
@@ -77,7 +103,10 @@ def calados(marcas: Sequence[Any], paneles: Dict[str, Any], corte: Sequence[floa
 
 def de_marca(calados_panel: Sequence[Any], m: Any):
     """La muesca que corresponde a una marca de cierre, o None si su calado va entero."""
-    cerca = [c for c in calados_panel if c.panel == m.panel and getattr(c, "borde", "")
+    if m.tipo == "cierre_acceso":
+        return next((c for c in calados_panel if c.panel == m.panel and c.tipo == "cierre_acceso"
+                     and abs(c.cy - m.y) < 0.5), None)
+    cerca = [c for c in calados_panel if c.panel == m.panel and getattr(c, "borde", "") in ("y0", "y1")
              and c.tipo.startswith("cierre") and abs(c.cx - m.x) < 0.5]
     if len(cerca) > 1:      # cuerpo con dos tapas: una muesca en cada canto
         cerca = [c for c in cerca if (c.borde == "y1") == (m.texto == "c1")]
@@ -106,6 +135,8 @@ def aviso_manija(cals: Sequence[Any], paneles: Dict[str, Any]) -> List[str]:
 
 def adentro(c: Any, x: float, y: float, aire: float = 0.0) -> bool:
     """True si el punto cae en la muesca o a menos de `aire` de ella (con las esquinas redondeadas)."""
+    if c.borde[0] == "x":
+        c, x, y = acostada(c), y, x
     dx = max(abs(x - c.cx) - c.ancho / 2, 0.0)
     fondo = c.cy - c.alto / 2 if c.borde == "y1" else c.cy + c.alto / 2
     afuera = fondo - y if c.borde == "y1" else y - fondo            # > 0: más allá del fondo de la muesca
@@ -121,11 +152,12 @@ def aviso_entero(nombre: str) -> str:
             "dos lados: el calado va entero en el cuerpo. Revisalo con la pieza antes de cortar.")
 
 
-def anotar_perfiles(perfiles: Sequence[Any], aros: Sequence[str], ancho: float) -> None:
-    """En la lista de cortes, los tramos del aro de cierre dicen que se cortan en cada cierre."""
+def anotar_perfiles(perfiles: Sequence[Any], aros: Sequence[str], ancho: float, juntas: bool = False) -> None:
+    """En la lista de cortes, los tramos del aro de cierre (o, con `juntas`, los de la junta de las tapas de
+    acceso) dicen que se cortan en cada cierre."""
     from .modelo import s
     for p in perfiles:
-        if p.nombre in aros and not p.descripcion.startswith("Junta"):
+        if p.nombre in aros and p.descripcion.startswith("Junta") == juntas:
             p.descripcion += s(" (cortar ", ancho, " mm en cada cierre)")
 
 
@@ -138,8 +170,11 @@ def segmentos_junta(cals: Sequence[Any], colocaciones: Sequence[Dict[str, Any]])
         cl = col.get(c.panel)
         if not c.borde or cl is None:
             continue
+        u, v = cl["u"], cl["v"]
+        if c.borde[0] == "x":
+            c, u, v = acostada(c), v, u
         y = c.cy + c.alto / 2 * (1 if c.borde == "y1" else -1)
-        P = lambda x: tuple(cl["o"][i] + cl["u"][i] * x + cl["v"][i] * y for i in range(3))
+        P = lambda x: tuple(cl["o"][i] + u[i] * x + v[i] * y for i in range(3))
         out.append((P(c.cx - c.ancho / 2), P(c.cx + c.ancho / 2)))
     return out
 
@@ -191,6 +226,8 @@ def tramos_muesca(a: Punto, b: Punto, adentro: Punto, hondo: float, radio: float
 
 def puntos(cx: float, cy: float, w: float, h: float, radio: float, borde: str, por_esquina: int = 8) -> List[Punto]:
     """La muesca como polígono: del canto al canto, sin repetir el primer punto (se cierra por el canto)."""
+    if borde[0] == "x":
+        return [(x, y) for y, x in reversed(puntos(cy, cx, h, w, radio, "y" + borde[1], por_esquina))]
     y = cy + h / 2 if borde == "y1" else cy - h / 2
     a, b = (cx - w / 2, y), (cx + w / 2, y)
     out: List[Punto] = [a]
@@ -216,22 +253,30 @@ def contorno_con_muescas(esquinas: Sequence[Punto], cals: Sequence[Dict[str, Any
     for k in range(n):
         p, q = esquinas[k], esquinas[(k + 1) % n]
         en_lado = []
-        if abs(p[1] - q[1]) < 0.01:
+        # `a` corre a lo largo del lado y `b` lo cruza: x e y en un lado horizontal, al revés en uno vertical
+        a_, b_ = (0, 1) if abs(p[1] - q[1]) < 0.01 else (1, 0)
+        if abs(p[b_] - q[b_]) < 0.01:
             for i, c in abiertos:
-                y = c["cy"] + c["h"] / 2 * (1 if c["borde"] == "y1" else -1)
-                x0, x1 = c["cx"] - c["w"] / 2, c["cx"] + c["w"] / 2
-                if i not in puestos and abs(y - p[1]) < 0.02 and min(p[0], q[0]) < x0 and x1 < max(p[0], q[0]):
+                if (c["borde"][0] == "y") != (b_ == 1):
+                    continue
+                centro, largo, hondo = (c["cx"], c["cy"]), (c["w"], c["h"])[a_], (c["w"], c["h"])[b_]
+                canto_c = centro[b_] + hondo / 2 * (1 if c["borde"][1] == "1" else -1)
+                x0, x1 = centro[a_] - largo / 2, centro[a_] + largo / 2
+                if i not in puestos and abs(canto_c - p[b_]) < 0.02 and min(p[a_], q[a_]) < x0 and x1 < max(p[a_], q[a_]):
                     en_lado.append((x0, x1, i, c))
-        sentido = 1 if q[0] >= p[0] else -1
+        sentido = 1 if q[a_] >= p[a_] else -1
         en_lado.sort(key=lambda t: t[0] * sentido)
         actual = p
         for x0, x1, i, c in en_lado:
-            a, b = ((x0, p[1]), (x1, p[1])) if sentido > 0 else ((x1, p[1]), (x0, p[1]))
-            if (a[0] - actual[0]) * sentido < 0:
+            punto = (lambda t: (t, p[1])) if a_ == 0 else (lambda t: (p[0], t))
+            a, b = (punto(x0), punto(x1)) if sentido > 0 else (punto(x1), punto(x0))
+            if (a[a_] - actual[a_]) * sentido < 0:
                 continue        # pisa a la muesca anterior: va como calado suelto (control.py avisa)
             out.append(("0", ("L", actual, a)))
-            adentro = (0.0, -1.0 if c["borde"] == "y1" else 1.0)
-            out += [(c.get("capa") or "0", t) for t in tramos_muesca(a, b, adentro, c["h"], c.get("r", 0.0))]
+            hacia = -1.0 if c["borde"][1] == "1" else 1.0
+            adentro = (0.0, hacia) if a_ == 0 else (hacia, 0.0)
+            out += [(c.get("capa") or "0", t)
+                    for t in tramos_muesca(a, b, adentro, c["h"] if a_ == 0 else c["w"], c.get("r", 0.0))]
             puestos.add(i)
             actual = b
         out.append(("0", ("L", actual, q)))
