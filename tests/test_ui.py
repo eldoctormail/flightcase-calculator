@@ -203,6 +203,7 @@ def test_deshacer_y_rehacer(qapp, tmp_path):
     campo.lineEdit().selectAll()
     QTest.keyClicks(campo.lineEdit(), "120")
     QTest.keyClick(campo.lineEdit(), Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyRelease(campo.lineEdit(), Qt.Key.Key_Control)      # si no, Ctrl queda apretado para los tests que siguen
     assert t.params["int_alto_tapa"] == 80 and t.params["int_prof"] == 333
     t.set_params({})                               # otro proyecto: historial nuevo
     assert not w.accion_deshacer.isEnabled() and not w.accion_rehacer.isEnabled()

@@ -280,6 +280,8 @@ class FlightCaseMainWindow(QMainWindow):
                      "planos.pdf: resumen, vistas, cada pieza acotada, placas, perfiles y materiales")
         self._accion(m, "Exportar &hoja del case (PDF)...", "Ctrl+Alt+H", lambda: self.taller_widget.exportar_hoja(),
                      "Una hoja con la vista 3D como se ve ahora y las seis vistas de los lados, acotadas")
+        self._accion(m, "Plantillas &1:1 (PDF)...", "Ctrl+Alt+P", lambda: self.taller_widget.exportar_plantillas(),
+                     "Las piezas en tamaño real, repartidas en hojas A4, para marcar a mano")
         self._accion(m, "Guardar &imagen de la vista 3D (PNG)...", "Ctrl+Alt+I",
                      lambda: self.taller_widget.guardar_imagen_3d(), "La vista 3D tal como se ve, con fondo transparente")
         self._accion(m, "Exportar a &STEP (3D para CAD)...", "Ctrl+Alt+S", self._taller_step,
@@ -308,6 +310,8 @@ class FlightCaseMainWindow(QMainWindow):
                      "Tus equipos con sus medidas, para usarlos en la espuma o el rack de cualquier case")
         self._accion(self.edit_menu, "&Catálogo de herrajes y placas...", "Ctrl+K", lambda: self.taller_widget.editar_catalogo(),
                      "Las medidas reales de tus herrajes, perfiles y placas, con importar y exportar planilla CSV")
+        self._accion(self.edit_menu, "Qué &medir...", "Ctrl+Alt+M", self.taller_widget.que_medir,
+                     "Los herrajes, perfiles y placas con medidas sin confirmar, empezando por los que más usás")
         self.taller_widget.historial_cambiado.connect(self._actualizar_historial)
         self._actualizar_historial()
 
