@@ -13,7 +13,7 @@ import math
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .calado_partido import contorno_con_muescas
 from .modelo import ResultadoTaller, fmt
@@ -437,8 +437,12 @@ _DE_LA_APP = (          # archivos para cortar que escribe la app, por carpeta
     ("dxf", re.compile(r"\d{2,}_\w+_x\d+\.dxf")),
     (os.path.join("dxf", "espuma"), re.compile(r"espuma\d+_capa\d+_.+mm\.dxf")),
     (os.path.join("dxf", "placas"), _DXF_PLACA),
-    ("", re.compile(r"espuma\.csv")),
+    ("", re.compile(r"espuma\.csv|planos\.pdf|instructivo_montaje\.pdf|etiquetas\.pdf|case_3d\.step")),
 )
+
+
+class Cancelado(Exception):
+    """El usuario canceló la exportación."""
 
 
 def apartar_anteriores(carpeta: str, nuevos: List[str], donde=_DE_LA_APP) -> int:
@@ -468,13 +472,34 @@ def apartar_anteriores(carpeta: str, nuevos: List[str], donde=_DE_LA_APP) -> int
 
 
 def exportar(res: ResultadoTaller, carpeta: str, rotar: bool = True, pdf: bool = True,
-             render_png: Optional[str] = None, instructivo: bool = True, step: bool = True) -> PaqueteTaller:
+             render_png: Optional[str] = None, instructivo: bool = True, step: bool = True,
+             planos: bool = True, etiquetas: bool = True,
+             avance: Optional[Callable[[str], None]] = None) -> PaqueteTaller:
+    """El paquete de producción (ver _exportar). `avance(texto)` recibe lo que se está haciendo y puede
+    cortar la exportación con Cancelado. Si se corta, los archivos para cortar que quedaron de otra
+    exportación pasan igual a «anteriores», así la carpeta no mezcla dos versiones del case."""
+    paq = PaqueteTaller(carpeta=carpeta)
+    try:
+        _exportar(res, carpeta, paq, rotar, pdf, render_png, instructivo, step, planos, etiquetas,
+                  avance or (lambda _t: None))
+    except BaseException:
+        if paq.archivos:
+            apartar_anteriores(carpeta, paq.archivos)
+        raise
+    return paq
+
+
+def _exportar(res: ResultadoTaller, carpeta: str, paq: PaqueteTaller, rotar: bool, pdf: bool,
+              render_png: Optional[str], instructivo: bool, step: bool, planos: bool, etiquetas: bool,
+              avance: Callable[[str], None]) -> PaqueteTaller:
     """Escribe dxf/*.dxf (una por pieza), dxf/placas/*.dxf (una por placa, con las piezas
-    acomodadas), lista_cortes.csv, placas.csv, materiales.csv, case_3d.step, planos.pdf e
-    instructivo_montaje.pdf en `carpeta`. `rotar` permite girar piezas en la placa (sin veta)."""
+    acomodadas), lista_cortes.csv, placas.csv, materiales.csv, etiquetas.pdf, case_3d.step, planos.pdf e
+    instructivo_montaje.pdf en `carpeta`. Con `pdf` en False no hace ningún PDF. `rotar`
+    permite girar piezas en la placa (sin veta)."""
+    avance("DXF, placas y listas")
     os.makedirs(os.path.join(carpeta, "dxf"), exist_ok=True)
     d = datos(res)
-    paq = PaqueteTaller(carpeta=carpeta, avisos=list(d["avisos"]))
+    paq.avisos = list(d["avisos"])
     if not d["paneles"]:
         paq.avisos.append("El proyecto no tiene paneles.")
         return paq
@@ -554,52 +579,62 @@ def exportar(res: ResultadoTaller, carpeta: str, rotar: bool = True, pdf: bool =
             w.writerow([fl["ref"], fl["material"], fl["cant"], fl["detalle"]])
     paq.archivos.append(ruta)
 
+    nombre = os.path.basename(os.path.normpath(carpeta)).removeprefix("salida_") or "Flightcase"
+    if pdf and etiquetas:
+        from .planos import etiquetas as et
+        avance("Etiquetas de las piezas")
+        ruta = os.path.join(carpeta, "etiquetas.pdf")
+        et.generar_etiquetas(ruta, et.armar_etiquetas(d, piezas, nombre, N))
+        paq.archivos.append(ruta)
     if step:    # modelo 3D para Fusion, SolidWorks o FreeCAD
         from .step import exportar_step
-        nombre = os.path.basename(os.path.normpath(carpeta)).removeprefix("salida_") or "Flightcase"
+        avance("Modelo 3D (STEP)")
         st = exportar_step(res, os.path.join(carpeta, "case_3d.step"), nombre)
         paq.archivos.append(st.ruta)
         paq.avisos += st.avisos
 
-    if pdf:
+    if pdf and (planos or instructivo):
         laminas, pasos = {}, []
-        if instructivo or render_png is None:
-            from .geometria import Opciones3D, malla_3d
-            from .render import renderizar
-            render = _renderizador(res)
-            if render_png is None:
-                render_png = os.path.join(carpeta, "render.png")
-                if renderizar(malla_3d(res), render_png, "0,0,0,74,0,35,0", "1600,1200", colores_placa(d)):
-                    paq.archivos.append(render_png)
-                else:
-                    render_png = None
-            if instructivo:
-                from .planos import instructivo as ins
-                if res.valores.get("forma"):    # rack inclinado, funda, plegable: pasos propios
-                    from .formas import pasos_instructivo
-                    pasos = pasos_instructivo(d, piezas)
-                else:
-                    pasos = ins.armar_pasos(d, piezas)
-                from .planos import interior as pl_int
-                from . import forro as _fo
-                p_int = _fo.pasos_instructivo(res, piezas) + pl_int.pasos_instructivo(res, piezas)
-                from . import herrajes_manuales as hman
-                p_int += hman.pasos_instructivo(res, piezas)
-                if p_int:   # antes del paso final (el case terminado), si lo hay
-                    fin = next((i for i, p in enumerate(pasos) if p.get("vista") == "final"), len(pasos))
-                    pasos[fin:fin] = p_int
-                laminas = ins.renderizar_laminas(render, d, piezas, os.path.join(carpeta, "montaje"), pasos)
-                paq.archivos += sorted(set(laminas.values()))
-        vistas = _vistas_extra(d, carpeta) + _vista_cubierta(res, d, carpeta) + _vistas_interior(res, carpeta, piezas)
-        if res.valores.get("forma"):
-            from .formas import vistas_planos
-            vistas = vistas_planos(res, carpeta) + vistas
-        ruta = os.path.join(carpeta, "planos.pdf")
-        gen.generar_pdf(ruta, d, piezas, placas, barras, render_png, None, laminas.get("explotado"), vistas)
-        paq.archivos += [v[1] for v in vistas] + [ruta]
+        from .geometria import malla_3d
+        from .render import renderizar
+        render = _renderizador(res)
+        avance("Dibujos 3D")
+        if render_png is None:
+            render_png = os.path.join(carpeta, "render.png")
+            if renderizar(malla_3d(res), render_png, "0,0,0,74,0,35,0", "1600,1200", colores_placa(d)):
+                paq.archivos.append(render_png)
+            else:
+                render_png = None
+        from .planos import instructivo as ins
+        if instructivo:
+            if res.valores.get("forma"):    # rack inclinado, funda, plegable: pasos propios
+                from .formas import pasos_instructivo
+                pasos = pasos_instructivo(d, piezas)
+            else:
+                pasos = ins.armar_pasos(d, piezas)
+            from .planos import interior as pl_int
+            from . import forro as _fo
+            p_int = _fo.pasos_instructivo(res, piezas) + pl_int.pasos_instructivo(res, piezas)
+            from . import herrajes_manuales as hman
+            p_int += hman.pasos_instructivo(res, piezas)
+            if p_int:   # antes del paso final (el case terminado), si lo hay
+                fin = next((i for i, p in enumerate(pasos) if p.get("vista") == "final"), len(pasos))
+                pasos[fin:fin] = p_int
+        # sin instructivo, sólo la vista explotada que va en los planos
+        laminas = ins.renderizar_laminas(render, d, piezas, os.path.join(carpeta, "montaje"), pasos, avance)
+        paq.archivos += sorted(set(laminas.values()))
+        if planos:
+            avance("Planos")
+            vistas = _vistas_extra(d, carpeta) + _vista_cubierta(res, d, carpeta) + _vistas_interior(res, carpeta, piezas)
+            if res.valores.get("forma"):
+                from .formas import vistas_planos
+                vistas = vistas_planos(res, carpeta) + vistas
+            ruta = os.path.join(carpeta, "planos.pdf")
+            gen.generar_pdf(ruta, d, piezas, placas, barras, render_png, None, laminas.get("explotado"), vistas)
+            paq.archivos += [v[1] for v in vistas] + [ruta]
         if pasos:
+            avance("Instructivo de montaje")
             ruta = os.path.join(carpeta, "instructivo_montaje.pdf")
-            from .planos import instructivo as ins
             ins.generar_instructivo(ruta, d, piezas, laminas, render_png, pasos)
             paq.archivos.append(ruta)
     n = apartar_anteriores(carpeta, paq.archivos)
@@ -609,10 +644,10 @@ def exportar(res: ResultadoTaller, carpeta: str, rotar: bool = True, pdf: bool =
     return paq
 
 
-def exportar_scad(scad: str, carpeta: str, rotar: bool = True, pdf: bool = True) -> PaqueteTaller:
+def exportar_scad(scad: str, carpeta: str, rotar: bool = True, pdf: bool = True, **que) -> PaqueteTaller:
     """El paquete de un proyecto .scad del generador del taller, sin OpenSCAD."""
     from .modelo import calcular
     from .scad import leer_proyecto
     params = leer_proyecto(scad)
     params["_carpeta"] = os.path.dirname(os.path.abspath(scad))   # logos y contornos con ruta relativa
-    return exportar(calcular(params), carpeta, rotar=rotar, pdf=pdf)
+    return exportar(calcular(params), carpeta, rotar=rotar, pdf=pdf, **que)

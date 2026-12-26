@@ -27,7 +27,8 @@ Programa de escritorio (Python + PySide6 + OpenGL) para diseñar y fabricar flig
 - **Interfaz nueva**: tema oscuro azul, barra lateral de íconos (Medidas, Armado, Herrajes, Ruedas, Interior, Accesorios, Vista) que muestra sólo las secciones de ese grupo, botón **Panel** para esconder el panel y agrandar la vista 3D, y una barra de datos bajo la vista (medida exterior, paneles, perfiles, herrajes y avisos).
 - **Vista 3D animada**: las tapas se abren girando sobre su bisagra, se ocultan con un clic, los cajones salen con su deslizador, se puede ver sólo el cuerpo o sólo las tapas y ocultar grupos de piezas (placas, aluminio, herrajes, ruedas, bandejas, equipos, espuma, cajones). Colores de case real, fondo claro y cubo de vistas para cambiar de vista con un clic.
 - **Optimización de cortes** (pestaña **Placas**): las piezas acomodadas en placas enteras, cuántas comprar, aprovechamiento, retazo útil y un DXF por placa para la CNC.
-- **Paquete de producción** (`Ctrl+P`): DXF por pieza y por capa de espuma, lista de cortes y materiales en CSV, `planos.pdf`, instructivo de montaje y el case en STEP para CAD.
+- **Paquete de producción** (`Ctrl+P`): DXF por pieza y por capa de espuma, lista de cortes y materiales en CSV, etiquetas para las piezas, `planos.pdf`, instructivo de montaje y el case en STEP para CAD. Antes de exportar elegís qué generar (queda recordado); los DXF solos salen en menos de un segundo. Una ventana muestra el avance y permite cancelar, sin trabar la app.
+- **Etiquetas para las piezas** (`etiquetas.pdf`): una por pieza, diez por hoja A4, con el número, el case, la medida, el material y un dibujo visto desde afuera con el canto del cierre en rojo.
 
 ---
 

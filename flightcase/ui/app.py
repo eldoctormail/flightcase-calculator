@@ -481,23 +481,26 @@ class FlightCaseMainWindow(QMainWindow):
 
     def _export_taller_pack(self) -> None:
         """DXF, listas y planos.pdf de un proyecto .scad, sin abrirlo en la ventana."""
-        from ..taller.produccion import exportar_scad
+        from ..taller.produccion import Cancelado, exportar_scad
+        from .widgets.exportar_widget import elegir_partes
+        from .widgets.tarea import correr
         scad, _ = QFileDialog.getOpenFileName(self, "Proyecto del taller (OpenSCAD)", "", "Proyecto OpenSCAD (*.scad)")
         if not scad:
+            return
+        partes = elegir_partes(self)
+        if partes is None:
             return
         folder = QFileDialog.getExistingDirectory(self, "Carpeta para el paquete del taller")
         if not folder:
             return
         target = os.path.join(folder, f"salida_{os.path.splitext(os.path.basename(scad))[0]}")
         try:
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            try:
-                paq = exportar_scad(scad, target)
-            finally:
-                QApplication.restoreOverrideCursor()
+            paq = correr(self, "Exportar paquete", lambda av: exportar_scad(scad, target, avance=av, **partes))
             avisos = ("\n\nAvisos:\n" + "\n".join(f"• {a}" for a in paq.avisos)) if paq.avisos else ""
             QMessageBox.information(self, "Paquete del taller",
                                     f"Se generaron {len(paq.archivos)} archivos en:\n{target}{avisos}")
+        except Cancelado:
+            QMessageBox.information(self, "Paquete del taller", f"Exportación cancelada. El paquete quedó incompleto en:\n{target}")
         except Exception as e:
             QMessageBox.critical(self, "Paquete del taller", f"No se pudo generar el paquete:\n{e}")
 

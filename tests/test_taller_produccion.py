@@ -74,6 +74,7 @@ def test_menu_paquete_del_taller(tmp_path, monkeypatch):
     scad.write_text("int_ancho = 482;\nflightcase();\n", encoding="utf-8")
     window = FlightCaseMainWindow(restore_settings=False, load_last_project=False)
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(scad), ""))
+    monkeypatch.setattr("flightcase.ui.widgets.exportar_widget.elegir_partes", lambda *a: {"instructivo": False})
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a, **k: str(tmp_path))
     mensajes = []
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: mensajes.append(a[2]))

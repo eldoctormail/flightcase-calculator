@@ -8,6 +8,7 @@ escribe instructivo_montaje.pdf con textos que usan las medidas reales del case.
 import math
 import re
 import os
+from concurrent.futures import ThreadPoolExecutor
 import textwrap
 
 # colores neutros para las láminas (con el color real del case, un negro por
@@ -28,37 +29,43 @@ def etiquetas_scad(d, piezas):
     return "[" + ",".join(pares) + "]"
 
 
-def renderizar_laminas(render, d, piezas, carpeta, pasos):
-    """render(salida_png, defs, camara, tamaño) -> bool"""
+def renderizar_laminas(render, d, piezas, carpeta, pasos, avance=None):
+    """render(salida_png, defs, camara, tamaño) -> bool. Dibuja varias láminas a la vez (numpy suelta
+    el intérprete mientras calcula). `avance(texto)` avisa cuántas van y puede cortar con una excepción."""
     os.makedirs(carpeta, exist_ok=True)
     base = {"etiquetas": etiquetas_scad(d, piezas), "color_placa": NEUTRO_CUERPO,
             "color_tapa": NEUTRO_TAPA}
     ext = [float(x) for x in d["info"]["exterior"]]
     laminas = {}
-    exp = os.path.join(carpeta, "explotado.png")
     sep = max(80, min(160, max(ext[0], ext[1]) * 0.15))
-    if render(exp, dict(base, explotar=round(sep)), "0,0,0,66,0,32,0", "1600,1200"):
-        laminas["explotado"] = exp
+    tareas = [("explotado", os.path.join(carpeta, "explotado.png"), dict(base, explotar=round(sep)),
+               "0,0,0,66,0,32,0", "1600,1200")]
     for p in pasos:
+        ruta = os.path.join(carpeta, f"paso_{p.get('vista')}.png")
         if p.get("detalle"):
             from . import detalle_junta
-            ruta = os.path.join(carpeta, f"paso_{p['vista']}.png")
             detalle_junta.dibujar(ruta, solo_vistas=True, **p["detalle"])
             laminas[p["vista"]] = ruta
             continue
         if isinstance(p.get("vista"), str) and p.get("defs"):
-            ruta = os.path.join(carpeta, f"paso_{p['vista']}.png")
-            if render(ruta, dict(base, **p["defs"]), p.get("camara", "0,0,0,62,0,32,0"), "1400,1050"):
-                laminas[p["vista"]] = ruta
+            defs = dict(base, **p["defs"])
+        elif isinstance(p.get("vista"), int):
+            defs = dict(base, paso=p["vista"])
+            if p.get("abrir"):
+                defs["abrir_tapa"] = round((ext[2] + ext[3]) * 0.45)
+        else:
             continue
-        if not isinstance(p.get("vista"), int):
-            continue
-        ruta = os.path.join(carpeta, f"paso_{p['vista']}.png")
-        defs = dict(base, paso=p["vista"])
-        if p.get("abrir"):
-            defs["abrir_tapa"] = round((ext[2] + ext[3]) * 0.45)
-        if render(ruta, defs, p.get("camara", "0,0,0,62,0,32,0"), "1400,1050"):
-            laminas[p["vista"]] = ruta
+        tareas.append((p["vista"], ruta, defs, p.get("camara", "0,0,0,62,0,32,0"), "1400,1050"))
+    avance = avance or (lambda _t: None)
+    pool = ThreadPoolExecutor(max(1, min(3, (os.cpu_count() or 2) - 1)))
+    try:
+        futuros = [(clave, ruta, pool.submit(render, ruta, defs, cam, tam)) for clave, ruta, defs, cam, tam in tareas]
+        for i, (clave, ruta, f) in enumerate(futuros, 1):
+            avance(f"Láminas 3D: {i} de {len(futuros)}")
+            if f.result():
+                laminas[clave] = ruta
+    finally:        # si se cancela, no empieza las que faltan
+        pool.shutdown(wait=True, cancel_futures=True)
     return laminas
 
 
