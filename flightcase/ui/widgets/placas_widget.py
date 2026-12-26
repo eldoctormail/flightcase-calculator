@@ -81,7 +81,7 @@ class _Lienzo(QWidget):
             letra.setBold(True)
             p.setFont(letra)
             p.drawText(QRectF(x0, y, self.width() - 2 * x0, self.TITULO), Qt.AlignmentFlag.AlignVCenter,
-                       f"Placa {i} de {len(self.placas)} · {pl['material']} · {_f(pl['L'])} × {_f(pl['A'])} mm · "
+                       f"{'Retazo' if pl.get('retazo') else 'Placa'} {i} de {len(self.placas)} · {pl['material']} · {_f(pl['L'])} × {_f(pl['A'])} mm · "
                        f"aprovechamiento {round(100 * pl['aprovechamiento'])}%")
             letra.setBold(False)
             y += self.TITULO
@@ -95,7 +95,7 @@ class _Lienzo(QWidget):
                 p.setPen(QPen(QColor("#333333"), 1))
                 p.setBrush(QColor(COLORES[(pz["num"] - 1) % len(COLORES)]))
                 p.drawRect(r)
-                texto = f"P{pz['num']}"
+                texto = pz.get("rotulo") or f"P{pz['num']}"
                 if r.width() > 90 and r.height() > 34:
                     texto += f"  {pz.get('nombre_corto', '')}\n{_f(pz['w'])} × {_f(pz['h'])}" + \
                              ("  (girada)" if pz["rot"] else "")
@@ -158,6 +158,9 @@ class PlacasWidget(QWidget):
                                 "y placas.csv con el resumen")
         self.btn_dxf.clicked.connect(lambda: self.guardar())
         fila.addWidget(self.btn_dxf)
+        self.btn_tanda = QPushButton("Tanda y retazos…")
+        self.btn_tanda.setToolTip("Acomodar las piezas de varios cases juntas y usar primero los retazos y herrajes que ya tenés")
+        fila.addWidget(self.btn_tanda)
         raiz.addLayout(fila)
         self.lienzo = _Lienzo()
         scroll = QScrollArea()
@@ -187,11 +190,7 @@ class PlacasWidget(QWidget):
         from ...taller.planos import generar as gen
         try:
             d = PR.datos(self._res)
-            piezas = gen.agrupar_piezas(d)
-            for i, e in enumerate(d["extras"]):
-                piezas.append(dict(num=len(piezas) + 1, ids=[f"extra{i + 1}"], cant=e["cant"], nombre=e["nombre"],
-                                   w=e["w"], h=e["h"], calados=[], marcas=[], extra=True,
-                                   material=e["material"], esp=e["esp"]))
+            piezas = PR.piezas_con_extras(self._res, d)
             self.placas, self.avisos = P.armar_placas(d, piezas, rotar=self.chk_girar.isChecked(),
                                                       cantidad=gen.cantidad_cases(d))
             self.piezas = piezas

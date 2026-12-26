@@ -286,6 +286,11 @@ class FlightCaseMainWindow(QMainWindow):
                      "El case armado para abrir en Fusion, SolidWorks o FreeCAD")
         self._accion(m, "Paquete del &taller desde un .scad sin abrirlo...", "Ctrl+T", self._export_taller_pack)
         m.addSeparator()
+        self._accion(m, "&Tanda de varios cases...", "Ctrl+Alt+T", self.taller_widget.abrir_tanda,
+                     "Cortar varios cases juntos: placas, barras y lista de compras de todos")
+        self._accion(m, "Stock y retaz&os...", "Ctrl+Alt+R", self.taller_widget.abrir_stock,
+                     "Los retazos de placa, los tramos de perfil y los herrajes que hay en el taller")
+        m.addSeparator()
         self._accion(m, "&Salir", "Ctrl+Q", self.close)
         self._update_recent_files_menu()
 

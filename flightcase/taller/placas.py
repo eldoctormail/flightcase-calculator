@@ -66,8 +66,9 @@ def _partir(libres: List[Rect], x: float, y: float, w: float, h: float) -> List[
 
 
 def _acomodar(pend: List[Dict[str, Any]], L: float, A: float, kerf: float, margen: float,
-              rotar: bool, regla: str) -> List[Dict[str, Any]]:
-    """Un plan con una regla y un orden fijos. Las piezas que no entran se descartan antes."""
+              rotar: bool, regla: str, sobran: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Un plan con una regla y un orden fijos. Las piezas que no entran se descartan antes. Con `sobran`
+    usa una sola placa y deja ahí las piezas que no caben."""
     W, H = L - 2 * margen + kerf, A - 2 * margen + kerf     # el kerf del último corte cae en el margen
     placas: List[Dict[str, Any]] = []
     for p in pend:
@@ -81,6 +82,9 @@ def _acomodar(pend: List[Dict[str, Any]], L: float, A: float, kerf: float, marge
                     pt = _puntaje(regla, fr, w, h)
                     if mejor is None or pt < mejor[0]:
                         mejor = (pt, pi, fr, rot, w, h)
+        if mejor is None and sobran is not None and (placas or not _entra(p, L, A, kerf, margen, rotar)):
+            sobran.append(p)
+            continue
         if mejor is None:
             placas.append(dict(libres=[(0.0, 0.0, W, H)], piezas=[]))
             rot = not (pw <= W + 1e-6 and ph <= H + 1e-6)
@@ -136,6 +140,32 @@ def optimizar(sueltas: Iterable[Dict[str, Any]], L: float, A: float, kerf: float
         usado = sum(p["w"] * p["h"] for p in pl["piezas"])
         pl.update(L=L, A=A, margen=margen, kerf=kerf, aprovechamiento=usado / (L * A))
     return placas, no_entran
+
+
+def optimizar_con_retazos(sueltas: Iterable[Dict[str, Any]], L: float, A: float, kerf: float, margen: float, rotar: bool,
+                          retazos: Iterable[Tuple[float, float]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Como optimizar(), pero primero llena los retazos (del más chico al más grande, cada uno con la mayor
+    superficie posible) y sólo lo que no cabe va a placas nuevas de L x A. Un retazo usado lleva
+    retazo=True y sus medidas en L y A."""
+    pend = list(sueltas)
+    usados: List[Dict[str, Any]] = []
+    for rl, ra in sorted(retazos, key=lambda r: r[0] * r[1]):
+        mejor = None
+        for orden in ORDENES.values():
+            for regla in REGLAS:
+                sobran: List[Dict[str, Any]] = []
+                plan = _acomodar(sorted(pend, key=orden, reverse=True), rl, ra, kerf, margen, rotar, regla, sobran)
+                if not plan:
+                    continue
+                area = sum(p["w"] * p["h"] for p in plan[0]["piezas"])
+                if mejor is None or area > mejor[0] + 1e-6:
+                    mejor = (area, plan[0], sobran)
+        if mejor:
+            area, pl, pend = mejor
+            pl.update(L=rl, A=ra, margen=margen, kerf=kerf, aprovechamiento=area / (rl * ra), retazo=True)
+            usados.append(pl)
+    placas, no_entran = optimizar(pend, L, A, kerf, margen, rotar)
+    return usados + placas, no_entran
 
 
 # ---------------------------------------------------------------------------
@@ -255,7 +285,7 @@ def placa_dxf(pl: Dict[str, Any], piezas_por_num: Dict[int, Dict[str, Any]],
         if rotulos:
             cx, cy = p["x"] + p["dw"] / 2, p["y"] + p["dh"] / 2
             alto_txt = max(min(25.0, min(p["dw"], p["dh"]) / 4), 4.0)
-            ent.append(_texto("TEXTO", cx, cy, alto_txt, f"P{p['num']}",
+            ent.append(_texto("TEXTO", cx, cy, alto_txt, p.get("rotulo") or f"P{p['num']}",
                               90.0 if p["dh"] > p["dw"] * 1.3 else 0.0))
     if rotulos:
         capas.append(("TEXTO", 4))
@@ -302,10 +332,10 @@ def filas_csv(placas: List[Dict[str, Any]], carpeta_dxf: str = "placas/") -> Lis
     for i, pl in enumerate(placas, 1):
         cuenta: "OrderedDict[str, int]" = OrderedDict()
         for p in pl["piezas"]:
-            k = f"P{p['num']}"
+            k = p.get("rotulo") or f"P{p['num']}"
             cuenta[k] = cuenta.get(k, 0) + 1
         ret = retazo_mayor(pl, pl.get("kerf", 0.0))
-        filas.append([str(i), pl["material"], f"{n(pl['L'])} x {n(pl['A'])}",
+        filas.append([str(i), pl["material"] + (" (retazo del stock)" if pl.get("retazo") else ""), f"{n(pl['L'])} x {n(pl['A'])}",
                       ", ".join(f"{k} x{c}" if c > 1 else k for k, c in cuenta.items()),
                       f"{round(100 * pl['aprovechamiento'])}%",
                       f"{n(ret[2])} x {n(ret[3])}" if ret[2] * ret[3] > 0 else "",

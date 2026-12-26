@@ -931,6 +931,7 @@ class TallerWidget(QWidget):
         from .placas_widget import PlacasWidget
         self.vista_placas = PlacasWidget(self)
         self.vista_placas.antes_de_guardar = lambda: self._listo_para_exportar("Placas", para_cortar=True)
+        self.vista_placas.btn_tanda.clicked.connect(self.abrir_tanda)
         self.tabs.addTab(self.vista_placas, "Placas")
         self.tabs.addTab(self.tabla_perfiles, "Perfiles")
         self.tabs.addTab(self.tabla_herrajes, "Herrajes")
@@ -2240,6 +2241,23 @@ class TallerWidget(QWidget):
         if self.isVisible():
             QMessageBox.information(self, "Exportar planos", f"Se guardaron los planos en:\n{ruta}")
         return ruta
+
+    # --- Varios cases juntos y lo que hay en el taller ---
+
+    def abrir_tanda(self) -> None:
+        """La tanda se abre con el case de la ventana, tal como se ve."""
+        from .tanda_widget import TandaDialog
+        actual = None
+        if self.resultado is not None and self._listo_para_exportar("Tanda de taller", para_cortar=True):
+            from ...taller.planos.generar import cantidad_cases
+            from ...taller.produccion import datos
+            from ...taller.tanda import CaseDeTanda
+            actual = CaseDeTanda(self._nombre_case(), self.resultado, cantidad_cases(datos(self.resultado)), self.ruta or "")
+        TandaDialog(self, actual).exec()
+
+    def abrir_stock(self) -> None:
+        from .tanda_widget import StockDialog
+        StockDialog(self, self.resultado).exec()
 
     # --- Foto de la vista 3D y hoja del case ---
 
