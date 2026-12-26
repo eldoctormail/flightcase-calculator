@@ -2342,6 +2342,12 @@ class TallerWidget(QWidget):
         if dlg.cambiado:
             self.catalogo_cambiado()
 
+    def contorno_desde_foto(self) -> None:
+        """El contorno de un equipo desde una foto sobre una hoja, para calar la espuma."""
+        from .contorno_widget import ContornoDialog
+        ed = self.editores.get("equipos")
+        ContornoDialog(self, agregar=(lambda fila: ed.agregar_filas([fila])) if ed is not None else None).exec()
+
     # --- Varios cases juntos y lo que hay en el taller ---
 
     def abrir_tanda(self) -> None:

@@ -308,6 +308,8 @@ class FlightCaseMainWindow(QMainWindow):
         self.edit_menu.addSeparator()
         self._accion(self.edit_menu, "&Biblioteca de equipos...", "Ctrl+B", self.taller_widget.biblioteca,
                      "Tus equipos con sus medidas, para usarlos en la espuma o el rack de cualquier case")
+        self._accion(self.edit_menu, "Contorno desde una &foto...", "Ctrl+Alt+F", self.taller_widget.contorno_desde_foto,
+                     "Sacale una foto a un equipo sobre una hoja A4 y usá su contorno para calar la espuma")
         self._accion(self.edit_menu, "&Catálogo de herrajes y placas...", "Ctrl+K", lambda: self.taller_widget.editar_catalogo(),
                      "Las medidas reales de tus herrajes, perfiles y placas, con importar y exportar planilla CSV")
         self._accion(self.edit_menu, "Qué &medir...", "Ctrl+Alt+M", self.taller_widget.que_medir,
