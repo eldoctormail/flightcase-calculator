@@ -437,7 +437,7 @@ _DE_LA_APP = (          # archivos para cortar que escribe la app, por carpeta
     ("dxf", re.compile(r"\d{2,}_\w+_x\d+\.dxf")),
     (os.path.join("dxf", "espuma"), re.compile(r"espuma\d+_capa\d+_.+mm\.dxf")),
     (os.path.join("dxf", "placas"), _DXF_PLACA),
-    ("", re.compile(r"espuma\.csv|planos\.pdf|instructivo_montaje\.pdf|etiquetas\.pdf|case_3d\.step")),
+    ("", re.compile(r"tanda\.pdf|espuma\.csv|planos\.pdf|instructivo_montaje\.pdf|etiquetas\.pdf|case_3d\.step")),
 )
 
 
@@ -469,6 +469,32 @@ def apartar_anteriores(carpeta: str, nuevos: List[str], donde=_DE_LA_APP) -> int
             os.replace(ruta, final)
             n += 1
     return n
+
+
+def piezas_con_extras(res: ResultadoTaller, d: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Las piezas de placa del case ya agrupadas, más las extra (bandejas, cajones, forro), con su archivo
+    DXF y sus agujeros."""
+    piezas = gen.agrupar_piezas(d)
+    for pz in piezas:
+        pz["dxf"] = f"{pz['num']:02d}_{pz['ids'][0]}_x{pz['cant']}.dxf"
+        pz["agujeros"] = d["perforaciones"].get(pz["ids"][0], [])
+    forro = res.valores.get("forro")
+    huecos_forro = {}
+    if forro is not None:
+        from . import forro as _fo
+        huecos_forro = {j["nombre"]: j["huecos"] for j in _fo.juntar(forro)}
+    n_forro = 0
+    for i, e in enumerate(d["extras"]):
+        num_p = len(piezas) + 1
+        es_forro = e["nombre"] in huecos_forro
+        if es_forro:
+            n_forro += 1
+        nombre = (f"{num_p:02d}_forro{n_forro}_x{e['cant']}.dxf" if es_forro
+                  else f"{num_p:02d}_extra{i + 1}_x{e['cant']}.dxf")
+        piezas.append(dict(num=num_p, ids=[f"extra{i + 1}"], cant=e["cant"], nombre=e["nombre"],
+                           w=e["w"], h=e["h"], calados=huecos_forro.get(e["nombre"], []), marcas=[], dxf=nombre, extra=True,
+                           material=e["material"], esp=e["esp"], forro=es_forro, agujeros=[]))
+    return piezas
 
 
 def exportar(res: ResultadoTaller, carpeta: str, rotar: bool = True, pdf: bool = True,
@@ -512,31 +538,11 @@ def _exportar(res: ResultadoTaller, carpeta: str, paq: PaqueteTaller, rotar: boo
             f.write(aplicar_capas(texto, capas))
         paq.archivos.append(ruta)
 
-    piezas = gen.agrupar_piezas(d)
+    piezas = piezas_con_extras(res, d)
     N = gen.cantidad_cases(d)
     for pz in piezas:
-        pz["dxf"] = f"{pz['num']:02d}_{pz['ids'][0]}_x{pz['cant']}.dxf"
-        pz["agujeros"] = d["perforaciones"].get(pz["ids"][0], [])
         escribir(pz["dxf"], panel_dxf(pz["w"], pz["h"], pz["calados"],
                                       trazos_manuales(d["manuales"].get(pz["ids"][0], [])), pz["agujeros"], pz.get("contorno")))
-    forro = res.valores.get("forro")
-    huecos_forro = {}
-    if forro is not None:
-        from . import forro as _fo
-        huecos_forro = {j["nombre"]: j["huecos"] for j in _fo.juntar(forro)}
-    n_forro = 0
-    for i, e in enumerate(d["extras"]):
-        num_p = len(piezas) + 1
-        es_forro = e["nombre"] in huecos_forro
-        if es_forro:
-            n_forro += 1
-        nombre = (f"{num_p:02d}_forro{n_forro}_x{e['cant']}.dxf" if es_forro
-                  else f"{num_p:02d}_extra{i + 1}_x{e['cant']}.dxf")
-        cal = huecos_forro.get(e["nombre"], [])
-        escribir(nombre, panel_dxf(e["w"], e["h"], cal))
-        piezas.append(dict(num=num_p, ids=[f"extra{i + 1}"], cant=e["cant"], nombre=e["nombre"],
-                           w=e["w"], h=e["h"], calados=cal, marcas=[], dxf=nombre, extra=True,
-                           material=e["material"], esp=e["esp"], forro=es_forro))
 
     _exportar_espuma(res, carpeta, paq, capas, N)
 
