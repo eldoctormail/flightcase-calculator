@@ -37,6 +37,7 @@ from . import calado_partido
 from . import herrajes_auto as _hauto
 from . import herrajes_manuales as _hm
 from . import materiales as _mat
+from . import ruedas_canto as _rc
 from .modelo import (TRAMO_MINIMO, CatalogoTaller, Calado, Herraje, Marca, Panel, Perfil, ResultadoTaller,
                      _pos_n, fmt, round_os, s)
 
@@ -568,7 +569,10 @@ class _Armado:
         cierre = inte[2] + inte[3]
         val["int_mundo"] = (inte[0], cierre, inte[1]) if parado else (inte[0], inte[1], cierre)
         herrajes = [Herraje(*h) for h in self.H]
+        h_rem = herrajes[-1]        # los remaches van últimos
         self.a_mano(geo_base, mundo, val, herrajes, total)
+        val["ruedas_canto"] = _rc.aplicar(P, cat, geo_base, self.paneles, *mundo, self.calados, self.marcas, herrajes,
+                                          self.A, h_rem)
         return ResultadoTaller(info=info, paneles=self.paneles, calados=self.calados, marcas=self.marcas,
                                perfiles=self.perfiles, extras=extras_p, herrajes=herrajes, panelmat=self.panelmat,
                                bandejas=[], avisos=self.A, valores=val)
@@ -1449,6 +1453,7 @@ def calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         res = _plegable(P, cat)
     from . import peso as _peso
     res.valores["peso"] = _peso.calcular(res, P, cat)
+    res.avisos += _rc.avisos_carga(res)
     return res
 
 

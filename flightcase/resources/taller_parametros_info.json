@@ -530,8 +530,13 @@
   ]
  },
  {
-  "seccion": "Ruedas: patines y patas de mesa",
+  "seccion": "Ruedas: de canto, patines y patas de mesa",
   "parametros": [
+   {
+    "nombre": "ruedas_canto",
+    "etiqueta": "Ruedas de canto",
+    "ayuda": "Un par de ruedas en una arista de abajo, para inclinar el case y llevarlo rodando. Elegí el lado, la rueda del catálogo y a cuánto va de cada punta (0 = pegada al esquinero). Las embutidas llevan una muesca en los dos paneles de esa arista: salen en el DXF y en los planos."
+   },
    {
     "nombre": "patines",
     "etiqueta": "Patines bajo el piso",

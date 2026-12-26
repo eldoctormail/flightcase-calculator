@@ -535,7 +535,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             sol_panel.agujeros.append(k.calados[-1][1])
             centro_c = _sum(o, _mul(u, c.cx), _mul(vv, c.cy))
             propio = id(c) in man_ids       # los puestos a mano llevan el modelo de su artículo
-            if c.borde and k.visible(P_CIERRES) and id(c) not in con_modelo and (propio or _de_reglas(geo, "cierre") is None):
+            if c.borde and c.tipo.startswith("cierre") and k.visible(P_CIERRES) and id(c) not in con_modelo and (propio or _de_reglas(geo, "cierre") is None):
                 _cazoleta_partida(k, geo, o, u, vv, n, c, grupo.startswith("tapa") or p.id.startswith("acceso_"),
                                   col_m(c, P_CIERRES, tono_de(c, "cierre")), s_p)
             uso_c = {"encastre": "plato", "cazoleta": "cazoleta", "manija": "manija"}.get(c.tipo.split(" ")[0])
@@ -862,6 +862,9 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                 k.cilindro((cx, cy, lift_pie - ex * 2.2 - geo["pie_h"] / 2), (0, 0, 1), (1, 0, 0), (0, 1, 0), d / 2,
                            geo["pie_h"], k.color(P_RUEDAS, "rueda"), ComponentLayer.BASE_ALU, "Pie")
 
+    if k.visible(P_RUEDAS):
+        _ruedas_canto(k, geo, ex, k.color(P_RUEDAS, "herraje"))
+
     # Patines bajo el piso y patas de mesa (apoyos.py)
     ap = geo.get("apoyos") or {}
     if ap and k.visible(P_RUEDAS) and not (geo["horizontal"] or geo["frontal"]):
@@ -1131,6 +1134,19 @@ def _abrir_cantos(k: _Constructor, o: Vec, u: Vec, v: Vec, muescas) -> None:
             k.caras.append(lados[1])
             so.hasta = len(k.caras)
             break
+
+
+def _ruedas_canto(k: _Constructor, geo: dict, ex: float, color: str) -> None:
+    """Ruedas de canto: la rueda asomando por la arista de abajo y su caja hacia adentro."""
+    for r in geo.get("ruedas_canto") or []:
+        eje, ab, co = r["eje"], r["abajo"], r["costado"]
+        corr = _mul(_sum(ab, co), ex * 1.7)
+        e = r["entra"]
+        o = _sum(r["punta"], corr, _mul(eje, -r["caja"] / 2), _mul(_sum(ab, co), 1.0))
+        k.caja(o, eje, _mul(ab, -1), _mul(co, -1), r["caja"], e, 2.0, color, ComponentLayer.BASE_ALU, "Caja de canto")
+        k.caja(o, eje, _mul(co, -1), _mul(ab, -1), r["caja"], e, 2.0, color, ComponentLayer.BASE_ALU, "Caja de canto")
+        k.cilindro(_sum(r["centro"], corr), eje, ab, co, r["radio"], r["ancho"], "cierre", ComponentLayer.BASE_ALU,
+                   "Canto con rueda", lados=24)
 
 
 def _xyz(p: Point3D) -> Vec:

@@ -1484,6 +1484,11 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         h_rem.detalle = s(h_rem.detalle, " (incluye soportes de patas)")
     geo["apoyos"] = _apo.geo or None
 
+    # ---- ruedas de canto (ruedas_canto.py): no están en flightcase.scad ----
+    from . import ruedas_canto as _rc
+    _canto = _rc.aplicar(P, cat, geo, paneles, ext_ancho, ext_prof, ext_alto, calados, marcas, herrajes, A,
+                         herrajes[_i_remache])
+
     def _datos_ref(ref):
         return dict(cat.fila(ref)["datos"]) if ce(ref) else {}
 
@@ -1528,7 +1533,7 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
                  "placa_material": E_placa_material, "placa_kerf": placa_kerf, "placa_margen": placa_margen,
                  "barra_largo": barra_largo, "sierra_kerf": sierra_kerf, "cantidad_cases": cantidad_cases,
                  "remache_ref": E_remache_ref, "materiales_paneles": _mat_pan, "geo": geo, "interiores": interior, "manuales": manuales,
-                 "herrajes_auto": _auto,
+                 "herrajes_auto": _auto, "ruedas_canto": _canto,
                  "perforacion": perforacion,
                  "forro": _forro,
                  "forro_opciones": _fo.opciones(_2t, lambda c: _nombre_forro(c, _2t, _nombre_pieza_forro))},
@@ -1536,6 +1541,7 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     # ---- peso real (peso.py): no está en flightcase.scad ----
     from . import peso as _peso
     res.valores["peso"] = _peso.calcular(res, P, cat)
+    res.avisos += _rc.avisos_carga(res)
     return res
 
 

@@ -17,7 +17,7 @@ from typing import Dict, Optional, Tuple
 from .geometria import (Malla3D, Opciones3D, Rotulo, _bisagra, _cierre_mariposa, _Constructor, _ejes_rotulo,
                         _gancho_cierre, _herraje_manual, _interior_3d, _manija_embutida, _manija_superficie, _mul, _tono,
                         _abrir_cantos, _cazoleta_partida, _contorno_calado, _de_reglas, _esquinero_modelo, _lugar_cierre, _modelo_en_cara,
-                        _remache, _rueda, _sum, tono, _COLOR_INTERIOR)
+                        _remache, _rueda, _ruedas_canto, _sum, tono, _COLOR_INTERIOR)
 from . import calado_partido
 from .malla import ComponentLayer, Point3D
 from .modelo import ResultadoTaller
@@ -111,7 +111,7 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
             if c.tipo == "manija a mano" and k.visible(F_MANIJAS) and id(c) not in con_modelo:
                 _manija_embutida(k, o, u, vv, n, x0, y0, x1, y1, "resalte" if op.resaltar_manuales else
                                  color(F_MANIJAS, tono(datos_man[id(c)], "herraje")))
-            if c.borde and k.visible(F_CIERRES) and _de_reglas(geo, "cierre") is None:
+            if c.borde and c.tipo.startswith("cierre") and k.visible(F_CIERRES) and _de_reglas(geo, "cierre") is None:
                 _cazoleta_partida(k, geo, o, u, vv, n, c, col["grupo"] == "tapa", color(F_CIERRES, _tono(geo, "cierre")),
                                   geo["cierre_saliente"])
             if c.tipo == "manija" and k.visible(F_MANIJAS):
@@ -188,7 +188,7 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
     # ---- cierres, ganchos y bisagras ----
     if k.visible(F_CIERRES):
         s_ = geo["cierre_saliente"]
-        partido = any(c.borde for c in res.calados)
+        partido = any(c.borde and c.tipo.startswith("cierre") for c in res.calados)
         abierto = op.abrir_tapa > 0 or ex > 0 or plegado
         artes = {"cierre": _de_reglas(geo, "cierre"), "bisagra": _de_reglas(geo, "bisagra")}
         for h in geo["herrajes"]:
@@ -225,6 +225,7 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
 
     # ---- ruedas y pies ----
     if k.visible(F_RUEDAS):
+        _ruedas_canto(k, geo, ex, color(F_RUEDAS, "herraje"))
         for r in geo["ruedas_abajo"]:
             _rueda(k, geo, r["o"], r["u"], r["v"], (0.0, 0.0, -1.0), r["x"], r["y"], r["freno"], ex,
                    "freno" if r["freno"] else "giratoria")

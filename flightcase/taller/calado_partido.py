@@ -168,7 +168,7 @@ def segmentos_junta(cals: Sequence[Any], colocaciones: Sequence[Dict[str, Any]])
     out = []
     for c in cals:
         cl = col.get(c.panel)
-        if not c.borde or cl is None:
+        if not c.borde or not c.tipo.startswith("cierre") or cl is None:
             continue
         u, v = cl["u"], cl["v"]
         if c.borde[0] == "x":

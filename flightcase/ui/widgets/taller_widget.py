@@ -85,6 +85,8 @@ TABLAS: Dict[str, List[tuple]] = {
                 ("Largo corredera", "num", 0)],
     "rack_equipos": [("Nombre", "texto", ""), ("U", "num", None), ("Fondo", "num", None), ("Peso kg", "num", 0),
                      ("Desde U", "num", 0), ("Sobresale adelante", "num", 0)],
+    "ruedas_canto": [("Arista de abajo", "lado_canto", "trasera"), ("Rueda del catálogo", "canto_ref", ""),
+                     ("Distancia a la punta", "num", 0)],
     "extras": [("Artículo del catálogo", "ref", None), ("Cantidad", "num", 1)],
     "formulas": [("Medida o variable", "texto", None), ("Fórmula", "texto", None)],
     "paneles_material": [("Panel o grupo", "panel", None), ("Placa del catálogo", "placa", ""),
@@ -97,7 +99,7 @@ TABLAS: Dict[str, List[tuple]] = {
 }
 
 # Tablas cuyas filas se completan con los valores por defecto de las columnas vacías
-COMPLETAR = {"extras", "paneles_material", "forro", "piezas"}
+COMPLETAR = {"ruedas_canto", "extras", "paneles_material", "forro", "piezas"}
 
 # Herrajes que se eligen del catálogo: categorías que se ofrecen en la lista (None = todas)
 REF_CATEGORIAS: Dict[str, Optional[tuple]] = {
@@ -411,6 +413,8 @@ class _EditorTabla:
                         "pieza": lambda: _DelegadoPanel(self.tabla, self.opciones_pieza),
                         "pieza_ref": lambda: _DelegadoArticulo(self.tabla, ("esquinero", "angulo", "placa")),
                         "forro_tipo": lambda: _DelegadoOpciones(self.tabla, ["alfombra", "espuma", "no"]),
+                        "lado_canto": lambda: _DelegadoOpciones(self.tabla, ["trasera", "frente", "izq", "der"]),
+                        "canto_ref": lambda: _DelegadoArticulo(self.tabla, ("rueda_otra",)),
                         "capa_dxf": lambda: _DelegadoOpciones(self.tabla, list(CAPAS_DE_LA_APP)),
                         "forro_ref": lambda: _DelegadoArticulo(self.tabla, ("espuma", "alfombra"))}.get(tipo)
             if delegado:
