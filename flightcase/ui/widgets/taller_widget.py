@@ -1336,9 +1336,11 @@ class TallerWidget(QWidget):
         if self.medicion != "exterior" or self.resultado is None:
             return interior
         v, geo = self.resultado.valores, self.resultado.valores["geo"]
+        fuera = {"ancho": v["ext_ancho"], "largo": v["ext_prof"], "alto": v["ext_alto"]}
+        if geo.get("forma"):          # rack inclinado, funda, plegable... no tienen una altura de cierre única
+            return dict(fuera, cuerpo=geo["ext_cierre"][0], tapa=geo["ext_cierre"][1])
         Z, zc1, zc2 = v["ext_alto"], geo["z_cierre"], geo["z_cierre2"]
-        return {"ancho": v["ext_ancho"], "largo": v["ext_prof"], "alto": Z,
-                "cuerpo": zc1 - (zc2 if geo.get("dos_tapas") else 0.0), "tapa": Z - zc1}
+        return dict(fuera, cuerpo=zc1 - (zc2 if geo.get("dos_tapas") else 0.0), tapa=Z - zc1)
 
     def _poner_tapas(self, total_tapas: float) -> bool:
         """Pone la tapa para que las tapas sumen `total_tapas` (con la segunda igual si la copia)."""
@@ -1573,6 +1575,24 @@ class TallerWidget(QWidget):
         self.recalcular()
 
     def set_params(self, params: Dict[str, Any], ruta: Optional[str] = None) -> None:
+        """Pone otro case en la ventana. Si trae un dato que no se puede cargar, da el error y
+        deja el case que estaba, con su archivo, su historial y sus cambios sin guardar."""
+        antes = (self.params, self.ruta, list(self._deshacer), list(self._rehacer), self._foto_actual,
+                 getattr(self, "_foto_guardada", None), set(self._respaldados), self.cmb_estilo.currentIndex())
+        try:
+            self._poner_params(params, ruta)
+        except Exception:
+            viejos, ruta_vieja, deshacer, rehacer, actual, guardada, respaldados, estilo = antes
+            self._poner_params(viejos, ruta_vieja)
+            self.params["_carpeta"] = viejos.get("_carpeta", "")
+            self._deshacer[:], self._rehacer[:] = deshacer, rehacer
+            self._foto_actual, self._foto_guardada, self._respaldados = actual, guardada, respaldados
+            self.cmb_estilo.setCurrentIndex(estilo)
+            self._mostrar_estilo()
+            self._avisar_historial()
+            raise
+
+    def _poner_params(self, params: Dict[str, Any], ruta: Optional[str]) -> None:
         self.params = dict(self.defectos)
         self.params.update(params)
         self.params["_carpeta"] = os.path.dirname(os.path.abspath(ruta)) if ruta else ""
@@ -1824,6 +1844,9 @@ class TallerWidget(QWidget):
                 self.vista_3d.set_colores_placa({})
             self._aplicar_vista()
         except Exception as e:   # la vista 3D nunca debe impedir ver el resultado
+            from ...taller.malla import WireframeMesh3D
+            self._vista_case = None          # vacía: que no quede dibujado el case anterior
+            self.vista_3d.set_mesh(WireframeMesh3D())
             self.lbl_avisos.setText(self.lbl_avisos.text() + f"\n(No se pudo armar la vista 3D: {e})")
 
     def _mostrar_datos(self, res: ResultadoTaller) -> None:
@@ -1924,24 +1947,29 @@ class TallerWidget(QWidget):
         self.herrajes.catalogo_cambiado()
         self.recalcular()
 
-        self.set_params({})
     def hay_cambios(self) -> bool:
         """True si el case cambió desde que se abrió, se guardó o se empezó."""
         self._leer_editores()
         return self._foto() != getattr(self, "_foto_guardada", None)
 
+    def hay_dato_en_rojo(self) -> bool:
+        """True si hay algo escrito que no se entiende: no está en el case ni se puede guardar."""
+        return not self._leer_editores()
+
     def confirmar_cambios(self, titulo: str, antes_de: str) -> bool:
         """Si hay cambios sin guardar pregunta Guardar/Descartar/Cancelar. False = canceló."""
-        if not self.hay_cambios():
+        rojo = self.hay_dato_en_rojo()
+        if not self.hay_cambios() and not rojo:
             return True
         r = QMessageBox.question(
-            self, titulo, f"«{self.lbl_archivo.text()}» tiene cambios sin guardar.\n¿Guardarlos antes de {antes_de}?",
+            self, titulo, f"«{self.lbl_archivo.text()}» tiene cambios sin guardar"
+            + (" y un dato mal cargado (en rojo), que se pierde si no lo corregís" if rojo else "")
+            + f".\n¿Guardarlos antes de {antes_de}?",
             QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
         if r == QMessageBox.Cancel:
             return False
         if r == QMessageBox.Save:
-            self.guardar(self.ruta)
-            if self.hay_cambios():      # canceló el diálogo de guardar
+            if not self.guardar(self.ruta) or self.hay_cambios():      # canceló el diálogo de guardar
                 return False
         return True
 

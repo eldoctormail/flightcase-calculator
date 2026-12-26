@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 SENTIDOS = ("auto", "ancho", "largo")
 PATAS_EN = ("tapa", "cuerpo")
@@ -66,9 +66,11 @@ def _repartir(L: float, n: int, ancho: float, margen: float) -> List[float]:
 
 def calcular(P: Dict[str, Any], X: float, Y: float, Z: float, *, vertical: bool, panel_base: str,
              panel_techo: Optional[str], ox: float, oy: float, margen: float, placa_esp: float,
-             hay_ruedas: bool, hay_pies: bool, hay_base: bool) -> ResultadoApoyos:
+             hay_ruedas: bool, hay_pies: bool, hay_base: bool, ruedas: Sequence[Sequence[float]] = (),
+             rueda_placa: Sequence[float] = (0, 0)) -> ResultadoApoyos:
     """X, Y, Z: medidas exteriores. `ox`, `oy`: dónde empieza el panel del piso (y del techo)
-    respecto del borde exterior. `margen`: lo que hay que dejar libre en cada esquina (esquineros)."""
+    respecto del borde exterior. `margen`: lo que hay que dejar libre en cada esquina (esquineros).
+    `ruedas`: centros de las que van directo al piso, en las mismas coordenadas que X, Y."""
     from .modelo import Calado, Marca, s
     R = ResultadoApoyos()
     n_pat = int(_f(P, "patines", 0))
@@ -123,7 +125,12 @@ def calcular(P: Dict[str, Any], X: float, Y: float, Z: float, *, vertical: bool,
                 R.alto_patines = alto
                 R.info["patines"] = [str(n_pat), _mm(ancho), _mm(alto), _mm(largo), "ancho" if a_lo_ancho else "largo"]
                 R.geo["patines"] = [list(c) for c in cajas]
-                if hay_ruedas or hay_pies or hay_base:
+                medio = [v / 2 for v in rueda_placa]
+                if any(abs(rx - (c[0] + c[2]) / 2) < medio[0] + (c[2] - c[0]) / 2
+                       and abs(ry - (c[1] + c[3]) / 2) < medio[1] + (c[3] - c[1]) / 2 for rx, ry in ruedas for c in cajas):
+                    R.avisos.append("Los patines pisan la placa de las ruedas, donde van los bulones: sacá las ruedas o "
+                                    "los patines, o cambiá patin_retiro, patin_ancho o rueda_margen.")
+                elif hay_ruedas or hay_pies or hay_base:
                     R.avisos.append("Elegiste patines y también ruedas, pies o base de ruedas: van todos bajo el "
                                     "piso, revisá que no se crucen.")
 

@@ -88,7 +88,7 @@ def parsear_datos(lineas):
         c = [q.replace(BARRA_EN_TEXTO, "|") for q in cuerpo.split("|")]
         tipo, resto = c[0], c[1:]
         if tipo == "INFO":
-            d["info"][resto[0]] = resto[1:] if len(resto) > 2 else resto[1]
+            d["info"][resto[0]] = resto[1:] if len(resto) > 2 else (resto[1] if len(resto) > 1 else "")
         elif tipo == "PANEL":
             d["paneles"][resto[0]] = dict(id=resto[0], nombre=resto[1], grupo=resto[2],
                                           w=float(resto[3]), h=float(resto[4]))
@@ -406,7 +406,11 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
                 fontsize=9, color=col, rotation=90, bbox=dict(fc="white", ec="none", pad=0.5))
 
     def pie(fig, titulo, pagina):
-        fig.text(0.03, 0.965, titulo, fontsize=15, weight="bold", va="top")
+        t = fig.text(0.03, 0.965, titulo, fontsize=15, weight="bold", va="top")
+        # un título largo (varias piezas iguales) se achica para no pisar la medida de la derecha
+        ancho = t.get_window_extent(fig.canvas.get_renderer()).width / fig.bbox.width
+        if ancho > 0.66:
+            t.set_fontsize(max(15 * 0.66 / ancho, 8))
         fig.text(0.97, 0.965,
                  f"Flightcase {fmt(mundo[0])} x {fmt(mundo[1])} x {fmt(mundo[2])} mm (ext.)",
                  fontsize=9, ha="right", va="top", color="#555")

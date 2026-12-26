@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 TOLERANCIA = 0.5        # mm: menos que esto es redondeo
 ANCHO_CIERRE = 50.0     # lo que ocupa un cierre o una bisagra a lo largo de la junta (mm)
@@ -71,6 +71,27 @@ def cierres_encimados(res: Any) -> List[Tuple[str, str, float]]:
                     k = (paneles[pid].nombre, que)
                     out[k] = min(d, out.get(k, math.inf))
     return [(nombre, que, d) for (nombre, que), d in out.items()]
+
+
+def avisos_se_pisan(calados: Sequence[Any], nombres: Dict[str, str], consejo: str) -> List[str]:
+    """Calados de una misma placa a menos de 10 mm uno del otro (sin contar bulones y tornillos)."""
+    from .modelo import s
+    out = []
+    for i, a in enumerate(calados):
+        for b in calados[i + 1:]:
+            if (a.panel == b.panel and a.tipo != "agujero" and b.tipo != "agujero"
+                    and abs(a.cx - b.cx) < (a.ancho + b.ancho) / 2 + 10 and abs(a.cy - b.cy) < (a.alto + b.alto) / 2 + 10):
+                out.append(s("En ", nombres[a.panel], " el calado de ", a.tipo.replace("_acceso", ""),
+                             " queda a menos de 10 mm del de ", b.tipo.replace("_acceso", ""),
+                             ": se pisan. ", consejo))
+    return out
+
+
+def solape_hibrido(P: Dict[str, Any], res: Any) -> float:
+    """Con el sistema de perfil híbrido, cuánto se meten una en la otra las dos placas de cada arista (mm)."""
+    if not res.valores["geo"].get("hibrido"):
+        return 0.0
+    return res.valores["placa_esp"] + float(P["hibrido_pared"]) - float(P["hibrido_descuento"])
 
 
 def avisos_control(res: Any) -> List[str]:

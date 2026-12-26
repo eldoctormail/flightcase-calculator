@@ -199,11 +199,23 @@ def _agujeros_del_panel(V: _Vertices, caras: List[Cara], agujeros: List[List[Vec
         if not (bx0 + 0.05 < x0 and x1 < bx1 - 0.05 and by0 + 0.05 < y0 and y1 < by1 - 0.05):
             avisos.append(f"{nombre}: un calado toca el borde del panel; no se perforó en el STEP.")
             continue
-        if any(_se_pisan(p2, [plano(p) for p in otro]) for _, _, otro in validos):
-            avisos.append(f"{nombre}: dos calados se pisan; se perforó sólo el primero en el STEP.")
-            continue
         validos.append((f_out, f_in, ag))
 
+    # los que se pisan no se pueden perforar los dos. Quedan primero las muescas, porque los cantos de la
+    # placa ya vienen abiertos donde van (geometria._abrir_cantos)
+    puestos: List[Tuple[int, int, List[Vec]]] = []
+    for f_out, f_in, ag in muescas + validos:
+        ref = pts[caras[f_out][0][0]]
+        e1 = _unit(_resta(pts[caras[f_out][0][1]], ref))
+        e2 = _cruz(_unit(_newell([pts[j] for j in caras[f_out][0]])), e1)
+        plano = lambda p: (_punto(_resta(p, ref), e1), _punto(_resta(p, ref), e2))
+        if any(o_out in (f_out, f_in) and _se_pisan([plano(p) for p in ag], [plano(p) for p in otro])
+               for o_out, _, otro in puestos):
+            avisos.append(f"{nombre}: dos calados se pisan; se perforó sólo uno en el STEP.")
+        else:
+            puestos.append((f_out, f_in, ag))
+    muescas = [m for m in muescas if m in puestos]
+    validos = [v for v in validos if v in puestos]
     _abrir_muescas(V, caras, muescas)
     for f_out, f_in, ag in validos:
         n_out = _unit(_newell([pts[j] for j in caras[f_out][0]]))
@@ -380,14 +392,14 @@ def _txt(s: str) -> str:
     return "'" + "".join(out) + "'"
 
 
-def _num(x: float, dec: int = 6) -> str:
+def _num(x: float, dec: int = 9) -> str:
     s = f"{x:.{dec}f}".rstrip("0")
     if s in ("-0.", "-."):
         s = "0."
     return s if not s.endswith(".") or len(s) > 1 else "0."
 
 
-def _vec(v: Sequence[float], dec: int = 6) -> str:
+def _vec(v: Sequence[float], dec: int = 9) -> str:
     return "(" + ",".join(_num(c, dec) for c in v) + ")"
 
 

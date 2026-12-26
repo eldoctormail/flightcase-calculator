@@ -239,8 +239,13 @@ def calcular(params: Optional[Dict[str, Any]] = None, catalogo: Optional[Catalog
     res.valores["dxf_capas"] = list(P.get("dxf_capas") or [])
     res.avisos[:0] = _fx.avisos
     res.avisos += _mi.avisos_paso(P, cat)
-    from .control import avisos_control
+    from .control import avisos_control, solape_hibrido
     res.avisos += avisos_control(res)
+    solape = solape_hibrido(P, res)
+    if solape > 0.05:
+        res.avisos.append(s("No cortes todavía con el sistema de perfil híbrido: con hibrido_descuento en ",
+                            P["hibrido_descuento"], " mm las dos placas de cada arista se pisan ", round(solape, 2),
+                            " mm. Medí hasta dónde entra la placa en tu perfil y corregí ese descuento."))
     return res
 
 
@@ -251,6 +256,9 @@ _FILAS = {"piezas_extra": ("Piezas extra", ("nombre", "ancho", "alto", "espesor"
 
 def _revisar_filas(P: Dict[str, Any]) -> None:
     """Una fila incompleta dice cuál es y qué le falta (si no, daba «list index out of range»)."""
+    for clave, (titulo, datos, _) in _FILAS.items():
+        if not isinstance(P.get(clave) or [], (list, tuple)):
+            raise ValueError(f"{titulo}: tiene que ser una lista de filas, cada una con {', '.join(datos)} («{P[clave]}»).")
     for clave, (titulo, datos, numeros) in _FILAS.items():
         for i, f in enumerate(P.get(clave) or [], 1):
             if not isinstance(f, (list, tuple)) or len(f) < len(datos):
@@ -609,19 +617,28 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         _man_cy = (_ala_arista + h_pared_cuerpo - (cierre_m_alto - cierre_m_sup)) / 2
         _man_aviso = s("La manija se corrió para que entre en la placa: su centro queda a ", h_pared_cuerpo - _man_cy,
                        " mm del borde de arriba (manija_centro_desde_arriba pide ", manija_centro_desde_arriba, ").")
-    # dos manijas que con la separación automática se salen de la placa: se juntan lo que haga falta
-    # y, si ni así entran, va una sola (flightcase.scad las deja afuera)
-    if manijas and _man_n == 2 and manija_sep <= 0:
+    # dos manijas que con la separación automática se salen de la placa o quedan debajo del aluminio:
+    # se juntan lo que haga falta y, si ni así entran, va una sola (flightcase.scad las deja afuera)
+    if manijas and _man_n == 2:
         _man_fila = h_pared_cuerpo if _acost else _man_w_panel
-        if _man_sep + _man_largo > _man_fila:
-            _man_borde = (cierre_m_alto - cierre_m_sup if _2t and _acost else _ala_arista) + 10
+        _man_alu = cierre_m_alto - cierre_m_sup if _2t and _acost else _ala_arista
+        # lo que tapa el aluminio en cada punta de la placa (que puede ir metida entre las otras paredes)
+        _man_ext_fila = ext_ancho if _man_lugar == "frente" else ext_prof
+        _man_tapa = _man_alu if _acost or _acc else max(_man_alu - (_man_ext_fila - _man_fila) / 2, 0)
+        _man_libre = _man_fila - 2 * _man_tapa
+        if manija_sep > 0:
+            if _man_libre < _man_sep + _man_largo <= _man_fila:
+                _man_aviso += (" " if _man_aviso else "") + s("Con las dos manijas a ", manija_sep, " mm entre centros (manija_sep) el calado queda "
+                               "debajo del aluminio: juntalas a ", max(_man_libre - _man_largo, 0), " mm o menos, o poné una sola.")
+        elif _man_sep + _man_largo > _man_libre:
+            _man_borde = _man_alu + 10
             _man_max = _man_fila - 2 * _man_borde - _man_largo
             if _man_max >= _man_largo + 20:
                 _man_sep = _man_max
-                _man_aviso += (" " if _man_aviso else "") + s("Las dos manijas de cada lado se juntaron a ", _man_sep, " mm entre centros para que entren en la placa.")
+                _man_aviso += (" " if _man_aviso else "") + s("Las dos manijas de cada lado se juntaron a ", _man_sep, " mm entre centros para que entren en la placa sin quedar debajo del aluminio.")
             else:
                 _man_n = 1
-                _man_aviso += (" " if _man_aviso else "") + s("Dos manijas por lado no entran en la placa (", _man_fila, " mm): se pone una sola en cada lado. "
+                _man_aviso += (" " if _man_aviso else "") + s("Dos manijas por lado no entran en la placa (", _man_fila, " mm) sin quedar debajo del aluminio: se pone una sola en cada lado. "
                                "Para llevar dos hace falta un cuerpo más grande o manijas más chicas.")
 
     def _man_pos(p):
@@ -1136,14 +1153,9 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     if usar_catalogo_remaches and ref_remache == "" and not _rem_cands_d and _rem_cands:
         A.append(s("No hay remache de Ø", remache_d, " con largo suficiente (≥ ", _rem_l_min, " mm): se eligió ",
                    cat.nombre(E_remache_ref), ". Perforá con la mecha de ese diámetro."))
-    for i in range(len(calados)):
-        for j in range(i + 1, len(calados)):
-            a, b = calados[i], calados[j]
-            if (a.panel == b.panel and a.tipo != "agujero" and b.tipo != "agujero"
-                    and abs(a.cx - b.cx) < (a.ancho + b.ancho) / 2 + 10 and abs(a.cy - b.cy) < (a.alto + b.alto) / 2 + 10):
-                A.append(s("En ", por_id[a.panel].nombre, " el calado de ", a.tipo.replace("_acceso", ""), " queda a menos de 10 mm del de ",
-                           b.tipo.replace("_acceso", ""),
-                           ": se pisan. Mové la manija (manija_centro_desde_arriba), los cierres (cierre_margen) o elegí herrajes más chicos."))
+    from .control import avisos_se_pisan
+    A += avisos_se_pisan(calados, {p.id: p.nombre for p in paneles},
+                         "Mové la manija (manija_centro_desde_arriba), los cierres (cierre_margen) o elegí herrajes más chicos.")
     for e in extras:
         if not ce(e[0]):
             A.append(s("El extra ", e[0], " no está en el catálogo."))
@@ -1338,7 +1350,8 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         _fo.calcular_piezas(_forro, dict(X=ext_ancho, Y=ext_prof, pared=pared, z_cierre=z_cierre, z_cierre2=z_cierre2,
                                          ext_alto=ext_alto, dos_tapas=_2t), _nombre_pieza_forro)
         _fo.chequear(_forro, P, _acc)
-        info["forro"] = _fo.resumen_caras(_forro, _nombre_cara)
+        if _caras_f := _fo.resumen_caras(_forro, _nombre_cara):
+            info["forro"] = _caras_f
         _forro_caras = {c: _forro.esp(c) for c in _fo.CARAS}
 
     # ---- interiores (equipos, espuma, cajones, rack 19"): no están en flightcase.scad ----
@@ -1442,7 +1455,7 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         A += _hauto.avisos(_auto, _hm.caras_desde(geo, paneles, ext_ancho, ext_prof, ext_alto))
     manuales = None
     if P.get("herrajes_manuales"):
-        manuales = _hm.aplicar(P, geo, paneles, ext_ancho, ext_prof, ext_alto, calados, cat)
+        manuales = _hm.aplicar(P, geo, paneles, ext_ancho, ext_prof, ext_alto, calados, cat, marcas)
         calados += manuales.calados
         marcas += manuales.marcas
         if manuales.remaches:
@@ -1457,7 +1470,8 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     _apo = _ap.calcular(P, ext_ancho, ext_prof, ext_alto, vertical=not (_hz or _fr), panel_base=_panel_base,
                         panel_techo="techo" if any(p.id == "techo" for p in paneles) else None,
                         ox=_piso_ox, oy=_piso_oy, margen=max(E_esq_pata, _ala_arista) + rueda_margen,
-                        placa_esp=_t, hay_ruedas=_n_ruedas > 0, hay_pies=_n_pies > 0, hay_base=_base)
+                        placa_esp=_t, hay_ruedas=_n_ruedas > 0, hay_pies=_n_pies > 0, hay_base=_base,
+                        ruedas=[] if _base else [(c[0], c[1]) for c in ruedas_centros], rueda_placa=E_rueda_placa)
     calados += _apo.calados
     marcas += _apo.marcas
     herrajes += [Herraje(*h) for h in _apo.herrajes]

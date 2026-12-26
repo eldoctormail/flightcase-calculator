@@ -398,6 +398,9 @@ class _Armado:
         for p in self.perfiles:
             if p.largo > barra - 2 * kerf:
                 self.A.append(s("El tramo ", p.nombre, " de ", p.largo, " mm supera la barra."))
+        from .control import avisos_se_pisan
+        self.A += avisos_se_pisan(self.calados, {p.id: p.nombre for p in self.paneles},
+                                  "Mové la manija o los cierres, o elegí herrajes más chicos.")
         for p in self.paneles:
             if p.ancho <= 0 or p.alto <= 0:
                 self.A.append(s("El panel ", p.nombre, " da una medida negativa o cero: revisá las medidas interiores."))
@@ -475,6 +478,7 @@ class _Armado:
         geo_base["acabados"] = _m3.acabados(cat, refs_reglas)
         self.A += _m3.problemas(geo_base["modelos"])
         geo_base.update(geo)
+        geo_base["ext_cierre"] = (ext[2], ext[3])      # alto exterior del cuerpo y de la tapa
         mats = {}
         val = {"pared": E.t, "placa_largo": E.placa_largo, "placa_ancho": E.placa_ancho, "placa_esp": E.t,
                "placa_material": E.material, "placa_kerf": P.get("placa_kerf"), "placa_margen": P.get("placa_margen"),
@@ -1086,6 +1090,7 @@ def _slam(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     lado = "der" if g("puerta_lado", "izq") == "der" else "izq"
     n_cie_tot, n_pasadores, piano_largos = 0, 0, []
     mueve_de = {}
+    hojas_3d: List[Dict[str, Any]] = []      # cada tapa u hoja con su bisagra, para abrirla en la vista 3D
     for i, cara in enumerate(abiertas):
         o, u, v, n, A, B = marcos[cara]
         fuera = _neg(n)
@@ -1118,6 +1123,10 @@ def _slam(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
             pid = s("tapa_", cara, "" if n_h == 1 else s("_", k + 1))
             nombre = s("Tapa de ", nom_c, "" if n_h == 1 else s(" (hoja ", k + 1, ")"))
             ar.panel(pid, nombre, "tapa", w_h, alto_l, Q(a0, c + gap), u, v, n, mueve=grupo, paso=F_TAPA)
+            caja = (Q(a0, c + gap, 0.0), Q(a0 + w_h, c + gap + alto_l, t))
+            hoja = dict(tapa=i + 1, nombre=s("Tapa de ", nom_c), fuera=fuera, bisagra=None,
+                        caja=(tuple(map(min, *caja)), tuple(map(max, *caja))))
+            hojas_3d.append(hoja)
             if lm:      # tapa lidmaker: suelta, la traban cierres mariposa en las paredes (más abajo)
                 continue
             if cara == "techo":
@@ -1132,10 +1141,12 @@ def _slam(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
             if bis_borde in ("a0", "a1"):
                 L = alto_l - 20
                 ab = a0 if bis_borde == "a0" else a0 + w_h
+                hoja["bisagra"] = (Q(ab, c + gap, 0.0), v)
                 ar.bloque(Q(ab - 6, c + gap + 10, 0), v, u, fuera, L, 12, 3, "cierre", "Bisagra de piano", grupo,
                           F_CIERRES)
             else:
                 L = w_h - 20
+                hoja["bisagra"] = (Q(a0, B - c - gap, 0.0), u)
                 ar.bloque(Q(a0 + 10, B - c - gap - 6, 0), u, v, fuera, L, 12, 3, "cierre", "Bisagra de piano", grupo,
                           F_CIERRES)
             piano_largos.append(L)
@@ -1263,7 +1274,7 @@ def _slam(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         interior = _int.calcular(Pi, ctx, cat)
     n_esq = 8
     dir_ = {"techo": (0.0, 0.0, 1.0), "frente": (0.0, -1.0, 0.0), "trasera": (0.0, 1.0, 0.0)}
-    geo = dict(mover={"tapa": dir_[abiertas[0]]}, slam=dict(caras=list(abiertas), hojas=hojas),
+    geo = dict(mover={"tapa": dir_[abiertas[0]]}, slam=dict(caras=list(abiertas), hojas=hojas, hojas_3d=hojas_3d),
                z_cierre=(Y if frontal else Z), z_cierre2=0.0)
     if frontal:
         valores = {"ext_ancho": X, "ext_prof": Z, "ext_alto": Y}
@@ -1356,6 +1367,7 @@ def pasos_instructivo(d: Dict[str, Any], piezas: List[Dict[str, Any]]) -> List[D
     forma = info["forma"][0]
     num = {pid: f"P{pz['num']}" for pz in piezas for pid in pz["ids"]}
     nom = lambda pid: f"{d['paneles'][pid]['nombre'].lower()} ({num.get(pid, '?')})" if pid in d["paneles"] else pid
+    Nom = lambda pid: nom(pid)[:1].upper() + nom(pid)[1:]
     mont = info.get("montaje", ["100", "4"])
     mecha = float(mont[1]) + 0.1
 
@@ -1381,7 +1393,7 @@ def pasos_instructivo(d: Dict[str, Any], piezas: List[Dict[str, Any]]) -> List[D
         tb, borde, mat = info["tabla"]
         return pasos + [
             dict(titulo="Cortar la tabla", vista="f_cuerpo", camara=camara, defs={"paso": F_CUERPO},
-                 texto=[f"Tabla: {nom('tabla')}, de {mat} ({_f(float(tb))} mm). Lijá los cantos y marcá la cara de "
+                 texto=[f"{Nom('tabla')}, de {mat} ({_f(float(tb))} mm). Lijá los cantos y marcá la cara de "
                         "arriba."]),
             dict(titulo="Borde de ángulo", vista="f_esq", camara=camara, defs={"paso": F_ARISTAS},
                  texto=[f"Ángulo alrededor, a inglete 45° ({tramos(per('Borde'))}), con un ala sobre el canto de la "
@@ -1423,7 +1435,7 @@ def pasos_instructivo(d: Dict[str, Any], piezas: List[Dict[str, Any]]) -> List[D
                                  "Esquineros en las cuatro puntas de abajo. Remachá las dos alas de cada ángulo."]))
     elif forma == "funda":
         pasos.append(dict(titulo="Armar el tubo", vista="f_cuerpo", camara=camara, defs={"paso": F_CUERPO},
-                          texto=[f"Piso {nom('piso')} y techo {nom('techo')} van enteros; los laterales "
+                          texto=[f"{Nom('piso')} y {nom('techo')} van enteros; los laterales "
                                  f"{nom('cuerpo_izq')} entre ellos.",
                                  "Prensá el tubo en escuadra: medí las diagonales de las dos bocas, tienen que dar "
                                  "iguales (± 1 mm). Si los rieles no quedan paralelos, el equipo no entra."]))
@@ -1436,7 +1448,7 @@ def pasos_instructivo(d: Dict[str, Any], piezas: List[Dict[str, Any]]) -> List[D
     else:
         pl = info["plegable"]
         pasos.append(dict(titulo="Base y suplementos", vista="f_cuerpo", camara=camara, defs={"paso": F_CUERPO},
-                          texto=[f"La base {nom('base')} es de {_f(float(pl[2]))} mm: las ruedas se atornillan en ella.",
+                          texto=[f"{Nom('base')}: es de {_f(float(pl[2]))} mm y las ruedas se atornillan en ella.",
                                  "Atornillá los suplementos (tiras de placa, ver la lista de piezas) parados en el borde "
                                  "de la base, bajo cada pared que no apoya directo: así cada pared, al plegarse, queda "
                                  "encima de la anterior.",
@@ -1462,7 +1474,7 @@ def pasos_instructivo(d: Dict[str, Any], piezas: List[Dict[str, Any]]) -> List[D
         pasos.append(dict(titulo="Armar la tapa", vista="f_tapa", camara=camara, defs={"paso": F_TAPA},
                           texto=["La tapa se arma como la de un case común, sobre el aro hembra a inglete "
                                  f"({tramos([p for p in d['perfiles'] if p['perfil'] == d['perfiles'][-1]['perfil'] and p['corte'] == '45/45'])}).",
-                                 f"Techo {nom('techo')} entre las cuatro paredes de la tapa; aristas, verticales y "
+                                 f"{Nom('techo')} entre las cuatro paredes de la tapa; aristas, verticales y "
                                  "esquineros como en el cuerpo. Presentala cerrada sobre el cuerpo antes de remachar."]))
         c = her("cierre")
         pasos.append(dict(titulo="Cierres" + (" y bisagras" if her("bisagra") and forma != "plegable" else ""),
