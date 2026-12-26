@@ -15,9 +15,9 @@ from dataclasses import replace
 from typing import Dict, Optional, Tuple
 
 from .geometria import (Malla3D, Opciones3D, Rotulo, _bisagra, _cierre_mariposa, _Constructor, _ejes_rotulo,
-                        _gancho_cierre, _interior_3d, _manija_embutida, _manija_superficie, _mul, _tono,
+                        _gancho_cierre, _herraje_manual, _interior_3d, _manija_embutida, _manija_superficie, _mul, _tono,
                         _abrir_cantos, _cazoleta_partida, _contorno_calado, _de_reglas, _esquinero_modelo, _lugar_cierre, _modelo_en_cara,
-                        _remache, _rueda, _sum, _COLOR_INTERIOR)
+                        _remache, _rueda, _sum, tono, _COLOR_INTERIOR)
 from . import calado_partido
 from .malla import ComponentLayer, Point3D
 from .modelo import ResultadoTaller
@@ -62,6 +62,11 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
         return k.color(paso, c)
 
     art_man = _de_reglas(geo, "manija")
+    manuales = res.valores.get("manuales")
+    a_mano = {id(x) for x in manuales.calados + manuales.marcas} if manuales is not None else set()
+    con_modelo = {id(x) for h in manuales.colocados if h.modelo and h.panel for x in h.calados} \
+        if manuales is not None else set()
+    datos_man = {id(x): h.datos for h in manuales.colocados for x in h.calados} if manuales is not None else {}
 
     # ---- paneles ----
     for col in geo["colocaciones"]:
@@ -103,6 +108,9 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
             k.calados.append((p.nombre, [k._p(_sum(o, _mul(u, a), _mul(vv, b)), False)
                                          for a, b in _contorno_calado(c)]))
             sol.agujeros.append(k.calados[-1][1])
+            if c.tipo == "manija a mano" and k.visible(F_MANIJAS) and id(c) not in con_modelo:
+                _manija_embutida(k, o, u, vv, n, x0, y0, x1, y1, "resalte" if op.resaltar_manuales else
+                                 color(F_MANIJAS, tono(datos_man[id(c)], "herraje")))
             if c.borde and k.visible(F_CIERRES) and _de_reglas(geo, "cierre") is None:
                 _cazoleta_partida(k, geo, o, u, vv, n, c, col["grupo"] == "tapa", color(F_CIERRES, _tono(geo, "cierre")),
                                   geo["cierre_saliente"])
@@ -112,7 +120,13 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
                                     color(F_MANIJAS, _tono(geo, "manija")), (c.ancho, c.alto))
                     continue
                 _manija_embutida(k, o, u, vv, n, x0, y0, x1, y1, color(F_MANIJAS, _tono(geo, "manija")))
+        if manuales is not None and k.visible(F_MANIJAS):
+            for h in manuales.colocados:
+                if h.panel == p.id and (h.modelo or not any(c.tipo == "manija a mano" for c in h.calados)):
+                    _herraje_manual(k, geo, o, u, vv, n, h, "resalte" if op.resaltar_manuales else None, ex)
         for m in marcas.get(p.id, []):
+            if id(m) in a_mano:
+                continue
             if m.tipo == "manija_sup" and k.visible(F_MANIJAS):
                 if art_man is not None:
                     _modelo_en_cara(k, art_man, _sum(o, _mul(u, m.x), _mul(vv, m.y)), u, vv, fuera,

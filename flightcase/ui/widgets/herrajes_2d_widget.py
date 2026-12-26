@@ -14,7 +14,7 @@ from dataclasses import replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -145,24 +145,41 @@ class Lienzo2D(QWidget):
         chico = QFont(self.font())
         chico.setPointSizeF(max(self.font().pointSizeF() - 1.5, 7))
         p.setFont(chico)
+        def poligono(pts) -> QPolygonF:
+            return QPolygonF([self.a_pantalla(*c.a_vista(*q)) for q in pts])
         # paneles
+        contorno = None
         for pc in c.paneles:
             r = self._rect(c.rect_a_vista(c.rect_panel(pc)))
             p.setPen(QPen(C_BORDE, 1))
             p.setBrush(C_TAPA if pc.grupo.startswith("tapa") else C_CUERPO)
-            p.drawRect(r)
+            if pc.contorno:
+                contorno = poligono([c.panel_a_cara(pc, *q) for q in pc.contorno])
+                p.drawPolygon(contorno)
+            else:
+                p.drawRect(r)
         # aluminio
         p.setPen(Qt.NoPen)
         p.setBrush(C_ALU)
         for a in c.aluminio:
             p.drawRect(self._rect(c.rect_a_vista(a)))
+        if c.aluminio_oblicuo:
+            p.save()
+            if contorno is not None:
+                recorte = QPainterPath()
+                recorte.addPolygon(contorno)
+                p.setClipPath(recorte)
+            for a in c.aluminio_oblicuo:
+                p.drawPolygon(poligono(a))
+            p.restore()
         p.setPen(QColor("#6b5838"))
         for pc in c.paneles:
             r = self._rect(c.rect_a_vista(c.rect_panel(pc)))
             p.drawText(r, Qt.AlignCenter, pc.nombre)
         p.setBrush(Qt.NoBrush)
         p.setPen(QPen(C_BORDE, 1.4))
-        p.drawRect(self._rect((0, 0, c.ancho, c.alto)))
+        if contorno is None:
+            p.drawRect(self._rect((0, 0, c.ancho, c.alto)))
         # juntas de cierre
         for j in c.juntas:
             if j["horizontal"]:
@@ -715,11 +732,9 @@ class HerrajesManualesWidget(QWidget):
         self.caras = {c.id: c for c in hm.caras(res)} if res is not None else {}
         self.cmb_cara.blockSignals(True)
         self.cmb_cara.clear()
-        for cid in hm.CARAS:
-            c = self.caras.get(cid)
-            if c is not None:
-                n = sum(1 for f in self.filas if f.cara == cid)
-                self.cmb_cara.addItem(c.nombre + (f"  ({n})" if n else ""), cid)
+        for cid, c in self.caras.items():
+            n = sum(1 for f in self.filas if f.cara == cid)
+            self.cmb_cara.addItem(c.nombre + (f"  ({n})" if n else ""), cid)
         i = self.cmb_cara.findData(actual) if actual else 0
         self.cmb_cara.setCurrentIndex(max(i, 0))
         self.cmb_cara.blockSignals(False)

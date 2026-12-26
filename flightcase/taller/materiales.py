@@ -188,6 +188,75 @@ def ajustar(paneles, colocaciones: List[dict], calados, marcas, esp_de, t: float
     return desplaz
 
 
+def ajustar_formas(paneles, colocaciones: List[dict], calados, marcas, esp: Dict[str, float], t: float,
+                   auto: Any = None) -> List[str]:
+    """Lo mismo que `ajustar` en las formas especiales, mirando qué canto apoya contra qué panel.
+
+    `esp` son los paneles con otro espesor. Devuelve los que no se pueden resolver (apoya contra
+    ellos un panel de canto inclinado): en esos no se toca nada."""
+    por_id = {p.id: p for p in paneles}
+    col = {c["id"]: c for c in colocaciones}
+    dot = lambda a, b: sum(x * y for x, y in zip(a, b))
+    punto = lambda c, x, y: tuple(c["o"][i] + c["u"][i] * x + c["v"][i] * y for i in range(3))
+    cambios: List[tuple] = []       # (panel, eje, borde, dif)
+    sin_lugar: List[str] = []
+    for pid, e in esp.items():
+        d, cp = e - t, col[pid]
+        if abs(d) < 0.01:
+            continue
+        p, n = por_id[pid], cp["n"]
+        nuevos: List[tuple] = []
+        ok = True
+        for q in paneles:
+            cq = col.get(q.id)
+            if q.id == pid or cq is None or abs(dot(cq["n"], n)) > 0.99:
+                continue
+            for eje, borde in (("u", 0), ("u", 1), ("v", 0), ("v", 1)):
+                W, H = q.ancho, q.alto
+                puntas = [(borde * W, k * H) if eje == "u" else (k * W, borde * H) for k in (0.02, 0.5, 0.98)]
+                pts = [punto(cq, x, y) for x, y in puntas]
+                if any(abs(dot(n, [a - b for a, b in zip(z, cp["o"])]) - t) > 0.6 for z in pts):
+                    continue        # ese canto no apoya en la cara de adentro
+                rel = [a - b for a, b in zip(pts[1], cp["o"])]
+                if not (-t <= dot(rel, cp["u"]) <= p.ancho + t and -t <= dot(rel, cp["v"]) <= p.alto + t):
+                    continue
+                s_ = dot(cq[eje], n)
+                if q.contorno or abs(abs(s_) - 1) > 0.001:
+                    ok = False
+                elif (s_ > 0) == (borde == 0):
+                    nuevos.append((q.id, eje, borde, d))
+        if ok:
+            cambios += nuevos
+        else:
+            sin_lugar.append(pid)
+    for c in colocaciones:
+        if c["id"] in esp and c["id"] not in sin_lugar:
+            c["esp"] = esp[c["id"]]
+    corr: Dict[str, List[float]] = {}
+    for qid, eje, borde, d in cambios:
+        q, cq = por_id[qid], col[qid]
+        if eje == "u":
+            q.ancho = round(q.ancho - d, 2)
+        else:
+            q.alto = round(q.alto - d, 2)
+            if "alto_3d" in cq:
+                cq["alto_3d"] -= d
+        if borde == 0:
+            cq["o"] = tuple(cq["o"][i] + cq[eje][i] * d for i in range(3))
+            corr.setdefault(qid, [0.0, 0.0])[0 if eje == "u" else 1] += d
+    for x in calados:
+        if x.panel in corr:
+            x.cx -= corr[x.panel][0]
+            x.cy -= corr[x.panel][1]
+    for m in marcas:
+        if m.panel in corr:
+            m.x -= corr[m.panel][0]
+            m.y -= corr[m.panel][1]
+    if auto is not None:
+        auto.desplazar({k: (v[0], v[1]) for k, v in corr.items()})
+    return sin_lugar
+
+
 def lista_avisos(asignados: Dict[str, MaterialPanel], paneles, t: float, hib: bool, cat,
                  refs_perfil: List[str], general: MaterialPanel) -> List[str]:
     """Un aviso por espesor distinto (no uno por panel)."""
