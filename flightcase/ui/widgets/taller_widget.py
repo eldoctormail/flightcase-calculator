@@ -2361,6 +2361,18 @@ class TallerWidget(QWidget):
             actual = CaseDeTanda(self._nombre_case(), self.resultado, cantidad_cases(datos(self.resultado)), self.ruta or "")
         TandaDialog(self, actual).exec()
 
+    def abrir_camion(self) -> None:
+        """Acomodar los cases en el vehículo: empieza con el case de la ventana."""
+        from ...taller import camion
+        from .camion_widget import CamionDialog
+        actual, cantidad = None, 1
+        if self.resultado is not None:
+            from ...taller.planos.generar import cantidad_cases
+            from ...taller.produccion import datos
+            actual = camion.de_resultado(self._nombre_case(), self.resultado)
+            cantidad = cantidad_cases(datos(self.resultado))
+        CamionDialog(self, actual, cantidad).exec()
+
     def abrir_stock(self) -> None:
         from .tanda_widget import StockDialog
         StockDialog(self, self.resultado).exec()

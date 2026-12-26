@@ -290,6 +290,8 @@ class FlightCaseMainWindow(QMainWindow):
         m.addSeparator()
         self._accion(m, "&Tanda de varios cases...", "Ctrl+Alt+T", self.taller_widget.abrir_tanda,
                      "Cortar varios cases juntos: placas, barras y lista de compras de todos")
+        self._accion(m, "Car&ga del camión...", "Ctrl+Alt+G", self.taller_widget.abrir_camion,
+                     "Dónde va cada case en el camión o la camioneta, en qué orden cargarlos y cuánto pesa todo")
         self._accion(m, "Stock y retaz&os...", "Ctrl+Alt+R", self.taller_widget.abrir_stock,
                      "Los retazos de placa, los tramos de perfil y los herrajes que hay en el taller")
         m.addSeparator()
