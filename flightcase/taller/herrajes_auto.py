@@ -28,7 +28,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 NOMBRES = {"manija": "Manija", "cierre": "Cierre", "bisagra": "Bisagra", "cierre_acceso": "Cierre de la tapa de acceso",
            "rueda": "Rueda", "pie": "Pie", "plato": "Plato de apilado"}
-OPUESTA = {"frente": "trasera", "trasera": "frente", "izq": "der", "der": "izq", "arriba": "abajo", "abajo": "arriba"}
 
 Rect = Tuple[float, float, float, float]
 
@@ -213,6 +212,7 @@ def cambio_para(cara: Any, p: Any, a: Auto, vx: float, vy: float) -> Cambio:
 
 def _de_enfrente(caras: Sequence[Any], a: Auto, items: Sequence[Auto]) -> Optional[Auto]:
     """El herraje del mismo tipo que las reglas pusieron simétrico en la cara opuesta."""
+    from .herrajes_manuales import opuesta
     cara, p = cara_de(caras, a)
     if cara is None or a.tipo in ("rueda", "pie", "plato"):
         return None
@@ -222,7 +222,7 @@ def _de_enfrente(caras: Sequence[Any], a: Auto, items: Sequence[Auto]) -> Option
         if b.tipo != a.tipo or b.id == a.id:
             continue
         cb, pb = cara_de(caras, b)
-        if cb is None or cb.id != OPUESTA[cara.id]:
+        if cb is None or cb.id != opuesta(cara.id):
             continue
         bx, by = en_vista(cb, pb, b, True)
         d = abs(cara.ancho - x - bx) + abs(y - by)
@@ -253,7 +253,7 @@ def igualar_enfrente(caras: Sequence[Any], a: Auto, items: Sequence[Auto]) -> Op
 def avisos(auto: Automaticos, caras: Sequence[Any]) -> List[str]:
     """Controles de los herrajes movidos: que entren en su panel y no pisen el aluminio ni a otro
     herraje de las reglas. Quedan también en `auto.avisos`. (Los calados fuera de la placa los avisa además control.py.)"""
-    from .herrajes_manuales import _dentro, _solapa
+    from .herrajes_manuales import _dentro, _solapa, entra
     out: List[str] = []
     lugar: Dict[str, Tuple[Any, Any]] = {a.id: cara_de(caras, a) for a in auto.items}
     huella = {a.id: _rect_cara(*lugar[a.id], a) for a in auto.items if lugar[a.id][0] is not None and not a.quitado}
@@ -274,10 +274,10 @@ def avisos(auto: Automaticos, caras: Sequence[Any]) -> List[str]:
             if not _en_junta(cara, p, a):
                 avisar(f"{nombre(a)} (movido): se sale del panel o cae sobre una esquina u otra junta. Correlo "
                        "hacia el centro.", a)
-        elif not _dentro(a.rect, a.base or (0, 0, p.ancho, p.alto)):
+        elif not (_dentro(a.rect, a.base) if a.base else entra(p, a.rect)):
             avisar(f"{nombre(a)} (movido): se sale {'de la base de ruedas' if a.base else 'del panel'}. Correlo "
                    "hacia adentro.", a)
-        elif not a.base and any(_solapa(huella[a.id], r) for r in cara.aluminio):
+        elif not a.base and cara.pisa_aluminio(huella[a.id]):
             avisar(f"{nombre(a)} (movido): pisa el aluminio (ángulo, perfil de cierre o esquinero). Correlo "
                    "hacia el centro del panel.", a)
         for b in auto.items:
@@ -302,8 +302,9 @@ def _en_junta(cara: Any, p: Any, a: Auto) -> bool:
     largo = (a.w if a.eje == "x" else a.h) / 2
     j = next((j for j in cara.juntas if j["horizontal"] == (a.eje == "x")
               and abs((fv - j["fv"]) if j["horizontal"] else (fu - j["fu"])) < 1.0), None)
-    if j is None:
-        return True
+    if j is None:       # formas especiales: cada panel es su cara y la junta corre por su canto
+        x, L = (a.x, p.ancho) if a.eje == "x" else (a.y, p.alto)
+        return not p.id == cara.id or (largo <= x <= L - largo)
     for s in (-1, 1):
         lado = []
         for borde in j["banda"]:

@@ -34,7 +34,10 @@ from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import calado_partido
+from . import herrajes_auto as _hauto
+from . import herrajes_manuales as _hm
 from . import materiales as _mat
+from . import ruedas_canto as _rc
 from .modelo import (TRAMO_MINIMO, CatalogoTaller, Calado, Herraje, Marca, Panel, Perfil, ResultadoTaller,
                      _pos_n, fmt, round_os, s)
 
@@ -170,6 +173,7 @@ class _Armado:
         self.ruedas: List[Dict[str, Any]] = []
         self.pies: List[Vec] = []
         self.remaches = 0
+        self.auto = _hauto.Automaticos(_hauto.cambios(P))      # herrajes movidos o eliminados a mano
 
     # -- piezas --
     def panel(self, pid: str, nombre: str, grupo: str, ancho: float, alto: float, o: Vec, u: Vec, v: Vec, n: Vec,
@@ -202,6 +206,13 @@ class _Armado:
     def herraje3d(self, tipo: str, o: Vec, u: Vec, v: Vec, n: Vec, x: float, ys: Tuple[float, float],
                   mueve: str = "cuerpo", d: float = 1.0) -> None:
         self.herr.append(dict(tipo=tipo, o=o, u=u, v=v, n=n, x=x, ys=ys, mueve=mueve, d=d))
+
+    def correr(self, id_: str, ref: str, pid: str, q: float, fx, fy, largo: float) -> Optional[float]:
+        """Posición a lo largo de la junta de un cierre o bisagra con el cambio del usuario; None si lo eliminó.
+        `fx` y `fy` pasan de esa posición a las coordenadas del panel."""
+        dx, _ = self.auto.corrimiento(id_, "x")
+        q += dx / (fx(1.0) - fx(0.0))
+        return q if self.auto.poner(id_, ref, pid, fx(q), fy(q), largo, 70, "x") else None
 
     # -- herrajes que se repiten --
     def aro(self, Q, X: float, S: float, desde: float, alto: float, color: str, mueve: str, etiqueta: str,
@@ -241,28 +252,38 @@ class _Armado:
         pl = E.rueda_placa
         mx, my = margen + pl[0] / 2, margen + pl[1] / 2
         pos = [[mx if sx == 0 else ancho - mx, my if sy == 0 else alto - my] for sx in (0, 1) for sy in (0, 1)]
+        n_freno = n_libre = 0
         for i, (cx, cy) in enumerate(pos):
             freno = i < frenos
-            self.marcas.append(Marca(pid, "rueda", cx, cy, pl[0], pl[1], "freno" if freno else "placa rueda"))
+            id_ = f"rueda:{i}"
+            dx, dy = self.auto.corrimiento(id_)
+            cx, cy = cx + dx, cy + dy
+            if not self.auto.poner(id_, (E.ref_rueda_freno or E.ref_rueda) if freno else E.ref_rueda, pid, cx, cy,
+                                   pl[0], pl[1], detalle="con freno" if freno else ""):
+                continue
+            n_freno, n_libre = n_freno + freno, n_libre + (not freno)
+            self.marcas.append(Marca(pid, "rueda", cx, cy, pl[0], pl[1], "freno" if freno else "placa rueda", auto=id_))
             self.ruedas.append(dict(o=o, u=u, v=v, x=cx, y=cy, freno=freno))
             if E.rueda_aguj_d > 0:
                 for ax in (-1, 1):
                     for ay in (-1, 1):
                         self.calados.append(Calado(pid, "agujero", cx + ax * E.rueda_aguj[0] / 2,
                                                    cy + ay * E.rueda_aguj[1] / 2, E.rueda_aguj_d, E.rueda_aguj_d,
-                                                   E.rueda_aguj_d / 2))
-        if 2 * mx + pl[0] > ancho + 0.01 or 2 * my + pl[1] > alto + 0.01:
+                                                   E.rueda_aguj_d / 2, auto=id_))
+        if not self.ruedas:
+            return
+        if self.auto.intacto("rueda") and (2 * mx + pl[0] > ancho + 0.01 or 2 * my + pl[1] > alto + 0.01):
             self.A.append("Las placas de rueda se superponen: el case es muy chico para 4 ruedas de esa placa.")
         cat, g = self.cat, P.get
         nom = lambda ref, d: cat.nombre(ref) if cat.existe(ref) else d
-        if frenos:
-            self.H.append([nom(E.ref_rueda_freno, s("Rueda giratoria Ø", E.rueda_d, " con freno")), frenos,
+        if n_freno:
+            self.H.append([nom(E.ref_rueda_freno, s("Rueda giratoria Ø", E.rueda_d, " con freno")), n_freno,
                            s("agujeros ", E.rueda_aguj[0], "x", E.rueda_aguj[1]), E.ref_rueda_freno])
-        if 4 - frenos:
-            self.H.append([nom(E.ref_rueda, s("Rueda giratoria Ø", E.rueda_d, " sin freno")), 4 - frenos,
+        if n_libre:
+            self.H.append([nom(E.ref_rueda, s("Rueda giratoria Ø", E.rueda_d, " sin freno")), n_libre,
                            s("agujeros ", E.rueda_aguj[0], "x", E.rueda_aguj[1]), E.ref_rueda])
         esp = next((m[2] for m in self.panelmat if m[0] == pid), E.t)
-        self.H.append([s("Bulón M", math.floor(E.rueda_aguj_d - 0.5), " + arandela + tuerca autofrenante"), 16,
+        self.H.append([s("Bulón M", math.floor(E.rueda_aguj_d - 0.5), " + arandela + tuerca autofrenante"), 4 * len(self.ruedas),
                        s("para agujero Ø", E.rueda_aguj_d, ", largo ≥ ", esp + 15, " mm"), ""])
         if int(g("rueda_fijas", 0) or 0) or g("cazoletas") or g("base_suelta") or len(g("base_ruedas") or []) >= 2:
             self.A.append("En esta forma de case las ruedas van atornilladas directo abajo: se ignoran ruedas fijas, "
@@ -273,13 +294,16 @@ class _Armado:
         if int(P.get("pies", 0) or 0) != 4:
             return
         m = margen + E.pie_d / 2
-        for sx in (0, 1):
-            for sy in (0, 1):
-                cx, cy = (m if sx == 0 else ancho - m), (m if sy == 0 else alto - m)
-                self.marcas.append(Marca(pid, "pie", cx, cy, E.pie_d, E.pie_d, "pie"))
-                self.pies.append(_sum(o, _mul(u, cx), _mul(v, cy)))
         ref = P.get("ref_pie", "")
-        self.H.append([self.cat.nombre(ref) if self.cat.existe(ref) else "Pie de goma", 4,
+        for i, (sx, sy) in enumerate((a, b) for a in (0, 1) for b in (0, 1)):
+            dx, dy = self.auto.corrimiento(f"pie:{i}")
+            cx, cy = (m if sx == 0 else ancho - m) + dx, (m if sy == 0 else alto - m) + dy
+            if self.auto.poner(f"pie:{i}", ref, pid, cx, cy, E.pie_d, E.pie_d):
+                self.marcas.append(Marca(pid, "pie", cx, cy, E.pie_d, E.pie_d, "pie", auto=f"pie:{i}"))
+                self.pies.append(_sum(o, _mul(u, cx), _mul(v, cy)))
+        if not self.pies:
+            return
+        self.H.append([self.cat.nombre(ref) if self.cat.existe(ref) else "Pie de goma", len(self.pies),
                        s("Ø", E.pie_d, " x ", E.pie_h, " mm"), ref])
         if int(P.get("ruedas", 0) or 0) == 4:
             self.A.append("Elegiste ruedas y pies a la vez: van los dos abajo, verificá que no se crucen.")
@@ -289,17 +313,25 @@ class _Armado:
         P, E = self.P, self.E
         if not P.get("manijas"):
             return
-        w, h = (E.man_h, E.man_w) if acostada else (E.man_w, E.man_h)
+        n = 0
         for pid in pids:
-            cx, cy = centros[pid]
+            id_ = f"manija:{pid.rpartition('_')[2]}:0"
+            w, h = (E.man_h, E.man_w) if acostada != self.auto.girado(id_) else (E.man_w, E.man_h)
+            dx, dy = self.auto.corrimiento(id_)
+            cx, cy = centros[pid][0] + dx, centros[pid][1] + dy
+            if not self.auto.poner(id_, E.ref_manija, pid, cx, cy, w, h):
+                continue
+            n += 1
             if E.man_emb:
-                self.calados.append(Calado(pid, "manija", cx, cy, w, h, E.man_r))
+                self.calados.append(Calado(pid, "manija", cx, cy, w, h, E.man_r, auto=id_))
             else:
-                self.marcas.append(Marca(pid, "manija_sup", cx, cy, w, h, "asa de superficie"))
+                self.marcas.append(Marca(pid, "manija_sup", cx, cy, w, h, "asa de superficie", auto=id_))
+        if not n:
+            return
         cat = self.cat
-        self.H.append([cat.nombre(E.ref_manija) if cat.existe(E.ref_manija) else "Manija embutida", len(pids),
+        self.H.append([cat.nombre(E.ref_manija) if cat.existe(E.ref_manija) else "Manija embutida", n,
                        s("calado ", E.man_w, "x", E.man_h) if E.man_emb else "de superficie", E.ref_manija])
-        self.remaches += len(pids) * E.man_rem
+        self.remaches += n * E.man_rem
 
     def calados_cierre(self) -> None:
         """Cierres embutidos: calado bajo cada marca de cierre del cuerpo."""
@@ -331,6 +363,52 @@ class _Armado:
             bisagra=dict(dr(rb), remaches=cat.dato(rb, "remaches", 6)), piano=0,
             manija=dict(dr(rm), remaches=E.man_rem), cazoleta={}, plato={}, marco_ala=0,
             hibrido_ala=0, hibrido_descuento=0)
+
+    def materiales(self) -> Dict[str, _mat.MaterialPanel]:
+        """Placa de cada panel que no usa la general, con los cortes de sus vecinos corregidos."""
+        P, E, cat = self.P, self.E, self.cat
+        if not _mat.filas(P):
+            return {}
+        general = _mat.MaterialPanel(E.material, E.t, E.placa_largo, E.placa_ancho,
+                                     P.get("ref_placa") if cat.existe(P.get("ref_placa")) else "")
+        fijos = {m[0] for m in self.panelmat}
+        libres = [p for p in self.paneles if p.id not in fijos]
+        mats = _mat.asignar(P, cat, libres, general)
+        for k in _mat.claves_desconocidas(P, self.paneles):
+            self.A.append(s("Material por panel: el panel «", k, "» no existe en este case."))
+        for pid in [f[0].strip() for f in _mat.filas(P) if f[0].strip() in fijos]:
+            self.A.append(s("Material por panel: ", next(p.nombre for p in self.paneles if p.id == pid),
+                            " ya tiene su propio material; esa fila no se aplica."))
+        sin_lugar = _mat.ajustar_formas(self.paneles, self.col, self.calados, self.marcas,
+                                        {k: m.esp for k, m in mats.items()}, E.t, self.auto)
+        for pid in sin_lugar:       # el vecino tiene un canto inclinado: el espesor queda en el general
+            m = mats[pid]
+            self.A.append(s(next(p.nombre for p in self.paneles if p.id == pid), ": en esta forma de case apoya contra "
+                            "un panel de canto inclinado, así que se calcula con la placa general de ", E.t,
+                            " mm y no con la de ", m.esp, "."))
+            del mats[pid]
+        self.A += _mat.lista_avisos(mats, self.paneles, E.t, False, cat, [E.ref_macho, E.ref_hembra], general)
+        self.panelmat += [[pid, m.material, m.esp, m.largo, m.ancho, m.ref] for pid, m in mats.items()]
+        return mats
+
+    def a_mano(self, geo: Dict[str, Any], mundo: Tuple[float, float, float], val: Dict[str, Any],
+               herrajes: List[Herraje], remaches: int) -> None:
+        """Herrajes puestos a mano y controles de los automáticos que se movieron."""
+        P = self.P
+        if any(a.movido for a in self.auto.items):
+            self.A += _hauto.avisos(self.auto, _hm.caras_formas(geo, self.paneles))
+        if not P.get("herrajes_manuales"):
+            return
+        man = _hm.aplicar(P, geo, self.paneles, *mundo, self.calados, self.cat, self.marcas)
+        self.calados += man.calados
+        self.marcas += man.marcas
+        if man.remaches:
+            h = herrajes[-1]        # los remaches van últimos (resultado)
+            h.cantidad = math.ceil((remaches + man.remaches) * 1.1)
+            h.detalle = s(h.detalle, " (incluye herrajes a mano)")
+        _hm.unir_herrajes(herrajes, man.herrajes, Herraje)
+        self.A += man.avisos
+        val["manuales"] = man
 
     # -- cierre del resultado --
     def remaches_de_perfiles(self) -> int:
@@ -364,13 +442,6 @@ class _Armado:
             self.A.append("Esta forma de case se arma con ángulo de aluminio: se ignora el perfil híbrido.")
         if float(P.get("espuma_esp", 0) or 0) > 0 or P.get("ref_espuma"):
             self.A.append("La espuma de pared no se calcula en esta forma de case: las medidas son sin espuma.")
-        if P.get("herrajes_manuales"):
-            self.A.append("Los herrajes a mano todavía no se ubican en esta forma de case: quedan fuera del diseño.")
-        if P.get("herrajes_auto"):
-            self.A.append("En esta forma de case todavía no se mueven ni se eliminan los herrajes automáticos: esos "
-                          "cambios no se aplican.")
-        if P.get("paneles_material"):
-            self.A.append("El material por panel no se aplica en esta forma de case: todo va de la placa general.")
         if P.get("bandejas") or P.get("encastres") or float(P.get("acceso_lateral", 0) or 0) > 0:
             self.A.append("Bandejas, platos de apilado y tapas de acceso laterales no se resuelven en esta forma de "
                           "case: quedan fuera del diseño.")
@@ -388,12 +459,18 @@ class _Armado:
         if est:
             self.A.append("Medidas estimadas (no figuran en el catálogo) para " + ", ".join(dict.fromkeys(est))
                           + ": confirmalas con el herraje real antes de cortar o calar.")
-        L_pl, A_pl = E.placa_largo - 2 * P.get("placa_margen", 10), E.placa_ancho - 2 * P.get("placa_margen", 10)
+        L_gen, A_gen = E.placa_largo - 2 * P.get("placa_margen", 10), E.placa_ancho - 2 * P.get("placa_margen", 10)
         for p in self.paneles:
-            if p.id in [m[0] for m in self.panelmat]:
-                continue
+            propio = next((m for m in self.panelmat if m[0] == p.id), None)
+            if propio is not None:      # base y tabla no dicen su placa; los de «material por panel», sí
+                if len(propio) < 5:
+                    continue
+                L_pl, A_pl = (propio[3] - 2 * P.get("placa_margen", 10), propio[4] - 2 * P.get("placa_margen", 10))
+            else:
+                L_pl, A_pl = L_gen, A_gen
             if not ((p.ancho <= L_pl and p.alto <= A_pl) or (p.alto <= L_pl and p.ancho <= A_pl)):
-                self.A.append(s("El panel ", p.nombre, " no entra en una placa de ", E.placa_largo, "x", E.placa_ancho, "."))
+                self.A.append(s("El panel ", p.nombre, " no entra en una placa de ", L_pl + 2 * P.get("placa_margen", 10), "x",
+                                A_pl + 2 * P.get("placa_margen", 10), "."))
         barra, kerf = P.get("barra_largo", 6000), P.get("sierra_kerf", 3)
         for p in self.perfiles:
             if p.largo > barra - 2 * kerf:
@@ -409,6 +486,7 @@ class _Armado:
                   inte: Tuple[float, float, float, float], mundo: Tuple[float, float, float], valores: Dict[str, Any],
                   geo: Dict[str, Any], interior=None, cierre_det: str = "", n_esq: int = 8) -> ResultadoTaller:
         P, E, cat = self.P, self.E, self.cat
+        mats = self.materiales()
         n_cie = len([m for m in self.marcas if m.tipo == "cierre" and
                      next((p.grupo for p in self.paneles if p.id == m.panel), "") != "tapa"])
         if self.cie_partido:
@@ -427,7 +505,7 @@ class _Armado:
         self.avisos_comunes()
         extras_p = [[e[0], e[1], e[2], e[3], e[4] if len(e) > 4 else 1, e[5] if len(e) > 5 else s("Placa ", e[3], " mm")]
                     for e in list(P.get("piezas_extra") or []) + self.extras]
-        alto_r = (E.rueda_alto if int(P.get("ruedas", 0) or 0) == 4 else (E.pie_h if int(P.get("pies", 0) or 0) == 4 else 0))
+        alto_r = (E.rueda_alto if self.ruedas else (E.pie_h if self.pies else 0))
         info = {
             "sistema": ["angulo"], "material": [E.material], "espesor": [fmt(E.t)],
             "color": [P.get("color_placa"), P.get("color_placa") if P.get("color_tapa") == "" else P.get("color_tapa")],
@@ -436,12 +514,12 @@ class _Armado:
             "tipo": ["1", "vertical", "0", fmt(ext[2]), fmt(ext[3])],
             "mundo": [fmt(round(v, 1)) for v in mundo],
             "barra": [fmt(P.get("barra_largo")), fmt(P.get("sierra_kerf"))],
-            "montaje": [fmt(v) for v in (P.get("remache_paso"), E.remache_d, E.ed, 1 if P.get("manijas") else 0,
+            "montaje": [fmt(v) for v in (P.get("remache_paso"), E.remache_d, E.ed, 1 if self.auto.quedan("manija") else 0,
                                          P.get("rueda_frenos"), 0, n_cie, 1 if E.cie_emb else 0,
                                          sum(h[1] for h in self.H if h[0].lower().startswith("bisagra")),
-                                         1 if int(P.get("pies", 0) or 0) == 4 else 0, 1 if E.man_emb else 0)],
+                                         1 if self.pies else 0, 1 if E.man_emb else 0)],
             "encastres": ["0", "0"],
-            "ruedas": [fmt(4 if int(P.get("ruedas", 0) or 0) == 4 else 0), fmt(alto_r), fmt(E.rueda_aguj_d),
+            "ruedas": [fmt(len(self.ruedas)), fmt(alto_r), fmt(E.rueda_aguj_d),
                        fmt(E.rueda_aguj[0]), fmt(E.rueda_aguj[1])],
             "placa": [fmt(E.placa_largo), fmt(E.placa_ancho), fmt(P.get("placa_kerf")), fmt(P.get("placa_margen")),
                       P.get("ref_placa")],
@@ -460,7 +538,7 @@ class _Armado:
             cierre_m_alto=E.m_alto, cierre_h_alto=E.h_alto, cierre_m_sup=E.m_sup, cierre_h_sup=E.h_sup, aristas=self.aristas, bloques=self.bloques,
             esquineros=self.esquineros, herrajes=self.herr, ruedas_abajo=self.ruedas, pies_abajo=self.pies,
             pie_d=E.pie_d, pie_h=E.pie_h, rueda_placa=list(E.rueda_placa), rueda_diametro=E.rueda_d,
-            rueda_alto=E.rueda_alto if int(P.get("ruedas", 0) or 0) == 4 else 0, rueda_frenos=P.get("rueda_frenos", 2),
+            rueda_alto=E.rueda_alto if self.ruedas else 0, rueda_frenos=P.get("rueda_frenos", 2),
             rueda_dims={t_: [E.rueda_d, E.rueda_alto] for t_ in ("giratoria", "freno", "fija")},
             ruedas_tipos=["freno" if i < int(P.get("rueda_frenos", 2) or 0) else "giratoria" for i in range(4)],
             bandejas=[], interior=interior, ruedas=[], pies=[],
@@ -479,12 +557,11 @@ class _Armado:
         self.A += _m3.problemas(geo_base["modelos"])
         geo_base.update(geo)
         geo_base["ext_cierre"] = (ext[2], ext[3])      # alto exterior del cuerpo y de la tapa
-        mats = {}
         val = {"pared": E.t, "placa_largo": E.placa_largo, "placa_ancho": E.placa_ancho, "placa_esp": E.t,
                "placa_material": E.material, "placa_kerf": P.get("placa_kerf"), "placa_margen": P.get("placa_margen"),
                "barra_largo": P.get("barra_largo"), "sierra_kerf": P.get("sierra_kerf"),
                "cantidad_cases": P.get("cantidad_cases"), "remache_ref": E.remache_ref, "materiales_paneles": mats,
-               "geo": geo_base, "interiores": interior, "manuales": None, "forma": forma,
+               "geo": geo_base, "interiores": interior, "manuales": None, "herrajes_auto": self.auto, "forma": forma,
                "perforacion": self._perforacion()}
         val.update(valores)
         # interior como queda parado el case (ancho, profundidad, alto), con la tapa incluida
@@ -492,6 +569,10 @@ class _Armado:
         cierre = inte[2] + inte[3]
         val["int_mundo"] = (inte[0], cierre, inte[1]) if parado else (inte[0], inte[1], cierre)
         herrajes = [Herraje(*h) for h in self.H]
+        h_rem = herrajes[-1]        # los remaches van últimos
+        self.a_mano(geo_base, mundo, val, herrajes, total)
+        val["ruedas_canto"] = _rc.aplicar(P, cat, geo_base, self.paneles, *mundo, self.calados, self.marcas, herrajes,
+                                          self.A, h_rem)
         return ResultadoTaller(info=info, paneles=self.paneles, calados=self.calados, marcas=self.marcas,
                                perfiles=self.perfiles, extras=extras_p, herrajes=herrajes, panelmat=self.panelmat,
                                bandejas=[], avisos=self.A, valores=val)
@@ -566,21 +647,25 @@ def _cierres_tapa(ar: _Armado, Q: _Plano, X: float, S: float, cuerpo_ids: Dict[s
         caras.append(("trasera", xs))
     for cara, lista in caras:
         pid, fx, fy = cuerpo_ids[cara]
-        for q in lista:
-            ar.marcas.append(Marca(pid, "cierre", fx(q), fy(q, b), 0, 0, "c1"))
+        for i, q in enumerate(lista):
+            id_ = f"cierre:c1:{cara}:{i}"
+            q = ar.correr(id_, E.ref_cierre, pid, q, fx, lambda q_: fy(q_, b), 50)
+            if q is None:
+                continue
+            ar.marcas.append(Marca(pid, "cierre", fx(q), fy(q, b), 0, 0, "c1", auto=id_))
             if cara == "frente":
-                ar.marcas.append(Marca("tapa_frente", "cierre", q, yt, 0, 0, "c1"))
+                ar.marcas.append(Marca("tapa_frente", "cierre", q, yt, 0, 0, "c1", auto=id_))
                 o, u, n = Q(0, 0, 0), e1, e2
             elif cara == "trasera":
-                ar.marcas.append(Marca("tapa_trasera", "cierre", X - q, yt, 0, 0, "c1"))
+                ar.marcas.append(Marca("tapa_trasera", "cierre", X - q, yt, 0, 0, "c1", auto=id_))
                 o, u, n = Q(X, S, 0), _neg(e1), _neg(e2)
                 q = X - q
             elif cara == "izq":
-                ar.marcas.append(Marca("tapa_izq", "cierre", S - E.t - q, yt, 0, 0, "c1"))
+                ar.marcas.append(Marca("tapa_izq", "cierre", S - E.t - q, yt, 0, 0, "c1", auto=id_))
                 o, u, n = Q(0, S, 0), _neg(e2), e1
                 q = S - q
             else:
-                ar.marcas.append(Marca("tapa_der", "cierre", q - E.t, yt, 0, 0, "c1"))
+                ar.marcas.append(Marca("tapa_der", "cierre", q - E.t, yt, 0, 0, "c1", auto=id_))
                 o, u, n = Q(X, 0, 0), e2, _neg(e1)
             ar.cierre(o, u, e3, n, q, mueve_cuerpo.get(cara, "cuerpo"))
             ar.gancho(o, u, e3, n, q)
@@ -593,14 +678,21 @@ def _cierres_tapa(ar: _Armado, Q: _Plano, X: float, S: float, cuerpo_ids: Dict[s
             ar.bloque(Q(E.pata + 10, S + E.sal, -8), e1, e2, e3, L, 3, 16, "cierre", "Bisagra de piano", "cuerpo",
                       F_CIERRES)
         else:
-            for q in _pos_n(X, bisagras, margen):
-                ar.marcas.append(Marca(pid, "bisagra", fx(q), fy(q, b), 0, 0, "c1"))
-                ar.marcas.append(Marca("tapa_trasera", "bisagra", X - q, yt, 0, 0, "c1"))
+            n_bis = 0
+            for i, q in enumerate(_pos_n(X, bisagras, margen)):
+                id_ = f"bisagra:c1:trasera:{i}"
+                q = ar.correr(id_, ref_bisagra, pid, q, fx, lambda q_: fy(q_, b), 60)
+                if q is None:
+                    continue
+                n_bis += 1
+                ar.marcas.append(Marca(pid, "bisagra", fx(q), fy(q, b), 0, 0, "c1", auto=id_))
+                ar.marcas.append(Marca("tapa_trasera", "bisagra", X - q, yt, 0, 0, "c1", auto=id_))
                 ar.herraje3d("bisagra", Q(X, S, 0), _neg(e1), e3, _neg(e2), X - q, (-b - 35, -b + 14))
                 ar.herraje3d("bisagra", Q(X, S, 0), _neg(e1), e3, _neg(e2), X - q, (yt + 14, yt - 22), "tapa", -1.0)
             nom = ar.cat.nombre(ref_bisagra) if ar.cat.existe(ref_bisagra) else "Bisagra"
-            ar.H.append([nom, bisagras, "en la trasera", ref_bisagra])
-            ar.remaches += ar.cat.dato(ref_bisagra, "remaches", 6) * bisagras
+            if n_bis:
+                ar.H.append([nom, n_bis, "en la trasera", ref_bisagra])
+            ar.remaches += ar.cat.dato(ref_bisagra, "remaches", 6) * n_bis
         topes = int(P.get("topes", 0) or 0)
         if topes:
             ref_t = P.get("ref_tope", "")
@@ -1162,15 +1254,21 @@ def _slam(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
                 continue
             largo_borde = alto_l if cie_borde in ("a0", "a1") else w_h
             n_c = n_cierres(largo_borde)
-            for q in _pos_n(largo_borde, n_c, min(100.0, largo_borde / 4)):
+            for j, q in enumerate(_pos_n(largo_borde, n_c, min(100.0, largo_borde / 4))):
                 if cie_borde in ("a0", "a1"):     # borde vertical de la hoja: el cierre va parado
                     w_c, h_c = ch, cw
                     px, py = ((ch / 2 + 12) if cie_borde == "a0" else w_h - ch / 2 - 12), q
                 else:
                     px, py = q, ch / 2 + 12
                     w_c, h_c = cw, ch
-                ar.calados.append(Calado(pid, "cierre", px, py, w_c, h_c, cr))
-                ar.marcas.append(Marca(pid, "cierre", px, py, w_c, h_c, "slam"))
+                id_ = f"cierre:{pid}:{j}"
+                eje = "y" if cie_borde in ("a0", "a1") else "x"
+                dx, dy = ar.auto.corrimiento(id_, eje)
+                px, py = px + dx, py + dy
+                if not ar.auto.poner(id_, ref_cie, pid, px, py, w_c, h_c, eje, copiable=False):
+                    continue
+                ar.calados.append(Calado(pid, "cierre", px, py, w_c, h_c, cr, auto=id_))
+                ar.marcas.append(Marca(pid, "cierre", px, py, w_c, h_c, "slam", auto=id_))
                 ar.bloque(Q(a0 + px - w_c / 2, c + gap + py - h_c / 2, -1.5), u, v, fuera, w_c, h_c, 1.5, "cierre",
                           "Cierre slam", grupo, F_CIERRES)
                 n_cie_tot += 1
@@ -1186,8 +1284,13 @@ def _slam(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
             paredes += [("cuerpo_izq", Y, (0.0, Y, Z), (0, -1, 0), (1, 0, 0), lambda q: q - t),
                         ("cuerpo_der", Y, (X, 0.0, Z), (0, 1, 0), (-1, 0, 0), lambda q: q - t)]
         for pid, L, o_, u_, n_, fx in paredes:
-            for q in _pos_n(L, n_cierres(L), margen):
-                ar.marcas.append(Marca(pid, "cierre", fx(q), Z - 2 * t - c - b_, 0, 0, "c1"))
+            for j, q in enumerate(_pos_n(L, n_cierres(L), margen)):
+                id_ = f"cierre:c1:{pid.rpartition('_')[2]}:{j}"
+                y_c = Z - 2 * t - c - b_
+                q = ar.correr(id_, E.ref_cierre, pid, q, fx, lambda _q: y_c, 50)
+                if q is None:
+                    continue
+                ar.marcas.append(Marca(pid, "cierre", fx(q), y_c, 0, 0, "c1", auto=id_))
                 ar.cierre(_sum(o_, (0.0, 0.0, -c)), u_, (0, 0, 1), n_, q)
                 ar.gancho(_sum(o_, (0.0, 0.0, -c)), u_, (0, 0, 1), n_, q)
         ar.calados_cierre()
@@ -1350,6 +1453,7 @@ def calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         res = _plegable(P, cat)
     from . import peso as _peso
     res.valores["peso"] = _peso.calcular(res, P, cat)
+    res.avisos += _rc.avisos_carga(res)
     return res
 
 

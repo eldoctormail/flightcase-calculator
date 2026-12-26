@@ -623,6 +623,8 @@ def _exportar(res: ResultadoTaller, carpeta: str, paq: PaqueteTaller, rotar: boo
             p_int = _fo.pasos_instructivo(res, piezas) + pl_int.pasos_instructivo(res, piezas)
             from . import herrajes_manuales as hman
             p_int += hman.pasos_instructivo(res, piezas)
+            from . import ruedas_canto
+            p_int += ruedas_canto.pasos_instructivo(res, piezas)
             if p_int:   # antes del paso final (el case terminado), si lo hay
                 fin = next((i for i, p in enumerate(pasos) if p.get("vista") == "final"), len(pasos))
                 pasos[fin:fin] = p_int

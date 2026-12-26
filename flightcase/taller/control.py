@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 
 TOLERANCIA = 0.5        # mm: menos que esto es redondeo
 ANCHO_CIERRE = 50.0     # lo que ocupa un cierre o una bisagra a lo largo de la junta (mm)
-NOMBRES = {"manija": "manija", "cierre": "cierre", "agujero": "bulón o tornillo", "cazoleta": "cazoleta de rueda",
+NOMBRES = {"manija": "manija", "cierre": "cierre", "cierre_acceso": "cierre", "agujero": "bulón o tornillo", "cazoleta": "cazoleta de rueda",
            "encastre": "plato de apilado", "conector": "panel de conexiones"}
 
 
@@ -81,7 +81,8 @@ def avisos_se_pisan(calados: Sequence[Any], nombres: Dict[str, str], consejo: st
         for b in calados[i + 1:]:
             if (a.panel == b.panel and a.tipo != "agujero" and b.tipo != "agujero"
                     and abs(a.cx - b.cx) < (a.ancho + b.ancho) / 2 + 10 and abs(a.cy - b.cy) < (a.alto + b.alto) / 2 + 10):
-                out.append(s("En ", nombres[a.panel], " el calado de ", a.tipo, " queda a menos de 10 mm del de ", b.tipo,
+                out.append(s("En ", nombres[a.panel], " el calado de ", a.tipo.replace("_acceso", ""),
+                             " queda a menos de 10 mm del de ", b.tipo.replace("_acceso", ""),
                              ": se pisan. ", consejo))
     return out
 

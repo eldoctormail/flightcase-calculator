@@ -10,7 +10,8 @@ cualquier cara. Cada fila es::
   extra), ``"logo"`` para una placa de logo hecha con un dibujo vectorial, o cualquier
   otro texto para una pieza propia (va a la lista con ese nombre).
 - ``cara``: ``"frente"``, ``"trasera"``, ``"izq"``, ``"der"``, ``"arriba"`` o ``"abajo"``
-  (las caras del case antes de acostarlo o pararlo; ver :func:`caras`).
+  (las caras del case antes de acostarlo o pararlo; ver :func:`caras`). En las formas
+  especiales (rack inclinado, funda, plegable, slam, tabla), el id del panel.
 - ``x``, ``y``: centro del herraje en mm, medido sobre la cara vista desde afuera y
   derecha (con el case parado como queda en uso): desde el borde izquierdo y desde
   el borde de abajo.
@@ -71,6 +72,36 @@ def _solapa(a: Rect, b: Rect, holgura: float = 0.0) -> bool:
     return a[0] < b[2] + holgura and b[0] < a[2] + holgura and a[1] < b[3] + holgura and b[1] < a[3] + holgura
 
 
+def _envolvente(pts: Sequence[Tuple[float, float]]) -> List[Tuple[float, float]]:
+    """Polígono convexo que contiene a esos puntos."""
+    ps = sorted({(round(x, 3), round(y, 3)) for x, y in pts})
+    cruz = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    def media(orden):
+        out: List[Tuple[float, float]] = []
+        for q in orden:
+            while len(out) >= 2 and cruz(out[-2], out[-1], q) <= 1e-6:
+                out.pop()
+            out.append(q)
+        return out[:-1]
+    return media(ps) + media(ps[::-1]) if len(ps) > 2 else ps
+
+
+def _area(pol: Sequence[Tuple[float, float]]) -> float:
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pol, list(pol[1:]) + [pol[0]]))) / 2
+
+
+def _solapa_poligono(r: Rect, pol: Sequence[Tuple[float, float]]) -> bool:
+    """True si el rectángulo y el polígono convexo se pisan (ejes separadores)."""
+    q = [(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])]
+    ejes = [(1.0, 0.0), (0.0, 1.0)] + [(b[1] - a[1], a[0] - b[0]) for a, b in zip(pol, list(pol[1:]) + [pol[0]])]
+    for ex, ey in ejes:
+        pa, pb = [x * ex + y * ey for x, y in q], [x * ex + y * ey for x, y in pol]
+        if max(pa) <= min(pb) or max(pb) <= min(pa):
+            return False
+    return True
+
+
 def _dentro(a: Rect, b: Rect, tol: float = 0.01) -> bool:
     return a[0] >= b[0] - tol and a[1] >= b[1] - tol and a[2] <= b[2] + tol and a[3] <= b[3] + tol
 
@@ -89,6 +120,7 @@ class PanelCara:
     o: Vec
     u: Vec
     v: Vec
+    contorno: Optional[List[Tuple[float, float]]] = None     # paneles que no son un rectángulo
 
 
 @dataclass
@@ -109,6 +141,11 @@ class Cara:
     paneles: List[PanelCara] = field(default_factory=list)
     juntas: List[Dict[str, Any]] = field(default_factory=list)      # en coordenadas de cara
     aluminio: List[Rect] = field(default_factory=list)              # en coordenadas de cara
+    # el aluminio que cruza la cara en diagonal (rack inclinado): polígonos convexos
+    aluminio_oblicuo: List[List[Tuple[float, float]]] = field(default_factory=list)
+
+    def pisa_aluminio(self, r: Rect) -> bool:
+        return any(_solapa(r, a) for a in self.aluminio) or any(_solapa_poligono(r, q) for q in self.aluminio_oblicuo)
 
     @property
     def ancho(self) -> float:
@@ -241,11 +278,99 @@ def caras_desde(geo: Dict[str, Any], paneles: Sequence[Any], X: float, Y: float,
     return out
 
 
+def caras_formas(geo: Dict[str, Any], paneles: Sequence[Any]) -> List[Cara]:
+    """Las caras de una forma especial (formas.py): cada panel es una cara, y su id es el del panel.
+
+    El aluminio sale de las piezas ya ubicadas: lo que tapan sobre el panel los ángulos, los
+    perfiles y los esquineros."""
+    por_id = {p.id: p for p in paneles}
+    ala, pata = geo["ala"], geo["esq_pata"]
+    out = []
+    for col in geo["colocaciones"]:
+        p = por_id.get(col["id"])
+        if p is None or p.ancho <= 0 or p.alto <= 0:
+            continue
+        o, u, v, n = (tuple(float(c) for c in col[k]) for k in ("o", "u", "v", "n"))
+        fuera = tuple(-c for c in n)
+        W, H = p.ancho, p.alto
+        cara = Cara(p.id, p.nombre, W, H, o, u, v, _cuarto((u, v), abs(n[2]) < 0.9))
+        cara.paneles.append(PanelCara(p.id, p.nombre, col["grupo"], W, H, o, u, v, col.get("contorno")))
+
+        def tapa(*puntos: Vec, o=o, u=u, v=v, W=W, H=H, cara=cara) -> None:
+            """Lo que cubre del panel una pieza con esas puntas, si llega a él."""
+            xy = [(_punto(_resta(q, o), u), _punto(_resta(q, o), v)) for q in puntos]
+            pol = _envolvente(xy)
+            if len(pol) < 3:
+                return
+            x0, y0, x1, y1 = min(x for x, _ in xy), min(y for _, y in xy), max(x for x, _ in xy), max(y for _, y in xy)
+            if _area(pol) < 0.98 * (x1 - x0) * (y1 - y0):       # en diagonal
+                if _area(pol) > 1 and _solapa_poligono((0, 0, W, H), pol):
+                    cara.aluminio_oblicuo.append(pol)
+                return
+            r = (max(min(x for x, _ in xy), 0.0), max(min(y for _, y in xy), 0.0),
+                 min(max(x for x, _ in xy), W), min(max(y for _, y in xy), H))
+            if r[2] - r[0] > 0.5 and r[3] - r[1] > 0.5:
+                cara.aluminio.append(r)
+
+        def en_plano(q: Vec) -> bool:
+            return abs(_punto(_resta(q, o), n)) < 2.0
+
+        mas = lambda q, d, k: tuple(q[i] + d[i] * k for i in range(3))
+        for a in geo["aristas"]:
+            for hacia, otra in ((a["a"], a["b"]), (a["b"], a["a"])):
+                if _punto(hacia, fuera) > 0.99 and en_plano(a["o"]) and not (a.get("solo_a") and hacia is a["b"]):
+                    fin = mas(a["o"], a["c"], a["L"])
+                    tapa(a["o"], fin, mas(a["o"], otra, -ala), mas(fin, otra, -ala))
+        for e in geo["esquineros"]:
+            ejes = (e["a"], e["b"], e["c"])
+            for i, hacia in enumerate(ejes):
+                if _punto(hacia, fuera) > 0.99 and en_plano(e["o"]):
+                    d1, d2 = ejes[(i + 1) % 3], ejes[(i + 2) % 3]
+                    tapa(e["o"], mas(e["o"], d1, -pata), mas(e["o"], d2, -pata), mas(mas(e["o"], d1, -pata), d2, -pata))
+        for b in geo["bloques"]:
+            if not b["color"].startswith("profile"):
+                continue
+            v8 = [mas(mas(mas(b["o"], b["u"], i * b["a"]), b["v"], j * b["b"]), b["n"], k * b["c"])
+                  for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+            z = [_punto(_resta(q, o), fuera) for q in v8]
+            if min(z) < 0.5 and max(z) > 0.5:       # pasa por la cara de afuera del panel
+                tapa(*v8)
+        out.append(cara)
+    return out
+
+
+def caras_de(geo: Dict[str, Any], paneles: Sequence[Any], X: float, Y: float, Z: float) -> List[Cara]:
+    return caras_formas(geo, paneles) if geo.get("forma") else caras_desde(geo, paneles, X, Y, Z)
+
+
+def opuesta(cara: str) -> Optional[str]:
+    """La cara de enfrente: "izq" -> "der", y en las formas especiales "cuerpo_izq" -> "cuerpo_der"."""
+    if cara in OPUESTA:
+        return OPUESTA[cara]
+    pre, _, lado = cara.rpartition("_")
+    return f"{pre}_{OPUESTA[lado]}" if pre and lado in OPUESTA else None
+
+
+def _en_contorno(cont: Sequence[Tuple[float, float]], x: float, y: float) -> bool:
+    dentro = False
+    for i, (ax, ay) in enumerate(cont):
+        bx, by = cont[(i + 1) % len(cont)]
+        if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
+            dentro = not dentro
+    return dentro
+
+
+def entra(p: PanelCara, r: Rect) -> bool:
+    """True si el rectángulo cae entero en el panel (también si el panel tiene un canto inclinado)."""
+    if not _dentro(r, (0, 0, p.ancho, p.alto)):
+        return False
+    e = 0.02
+    return not p.contorno or all(_en_contorno(p.contorno, x, y) for x in (r[0] + e, r[2] - e) for y in (r[1] + e, r[3] - e))
+
+
 def caras(res) -> List[Cara]:
     v = res.valores
-    if v["geo"].get("forma"):     # formas.py: los herrajes a mano todavía no se ubican
-        return []
-    return caras_desde(v["geo"], res.paneles, v["ext_ancho"], v["ext_prof"], v["ext_alto"])
+    return caras_de(v["geo"], res.paneles, v["ext_ancho"], v["ext_prof"], v["ext_alto"])
 
 
 # ---------------------------------------------------------------------------
@@ -448,7 +573,7 @@ def aplicar(P: Dict[str, Any], geo: Dict[str, Any], paneles: Sequence[Any], X: f
     if not isinstance(filas, list):
         R.avisos.append("herrajes_manuales tiene que ser una lista de filas [ref, cara, x, y, ...].")
         return R
-    lista_caras = {c.id: c for c in caras_desde(geo, paneles, X, Y, Z)}
+    lista_caras = {c.id: c for c in caras_de(geo, paneles, X, Y, Z)}
     base = P.get("_carpeta") or ""
     m_alto, h_alto = geo["cierre_m_alto"], geo["cierre_h_alto"]
     por_panel_calados: Dict[str, List[Any]] = {}
@@ -464,7 +589,7 @@ def aplicar(P: Dict[str, Any], geo: Dict[str, Any], paneles: Sequence[Any], X: f
         cara = lista_caras.get(f.cara)
         if cara is None:
             R.avisos.append(s("Herraje a mano ", i + 1, " (", f.ref, "): la cara «", f.cara, "» no existe (",
-                              ", ".join(CARAS), ")."))
+                              ", ".join(lista_caras), ")."))
             continue
         if f.ref == "logo":
             categoria, nombre = "logo", "Placa de logo" if f.modo != "grabado" else "Logo grabado"
@@ -546,7 +671,7 @@ def aplicar(P: Dict[str, Any], geo: Dict[str, Any], paneles: Sequence[Any], X: f
                 pw, ph = _girada(w0, h0, gira)
                 col.panel, col.px, col.py, col.pw, col.ph, col.giro_panel = p.id, px, py, pw, ph, gira
                 rp = (px - pw / 2, py - ph / 2, px + pw / 2, py + ph / 2)
-                if not _dentro(rp, (0, 0, p.ancho, p.alto)):
+                if not entra(p, rp):
                     col.avisos.append(s(etiqueta, " se sale del panel ", p.nombre, ": movelo hacia adentro."))
                 if forma == "calado":
                     tipo_c = ("manija" if categoria == "manija" else "encastre") + SUFIJO
@@ -572,7 +697,7 @@ def aplicar(P: Dict[str, Any], geo: Dict[str, Any], paneles: Sequence[Any], X: f
                 huella = cara.rect_a_cara((col.x - ew / 2, col.y - eh / 2, col.x + ew / 2, col.y + eh / 2))
             else:
                 huella = rf
-            if any(_solapa(huella, a) for a in cara.aluminio):
+            if cara.pisa_aluminio(huella):
                 col.avisos.append(s(etiqueta, " pisa el aluminio (ángulo, perfil de cierre o esquinero): "
                                     "corrélo hacia el centro del panel."))
         if modelo and col.panel:
@@ -712,7 +837,7 @@ def unir_herrajes(herrajes: List[Any], nuevos: List[list], Herraje) -> None:
 
 def espejar(f: Fila, cara: Cara) -> Fila:
     """La misma pieza en la cara opuesta, en la posición simétrica (vista desde afuera)."""
-    return Fila(f.ref, OPUESTA[f.cara], round(cara.ancho - f.x, 2), f.y, (360 - f.giro) % 360,
+    return Fila(f.ref, opuesta(f.cara) or f.cara, round(cara.ancho - f.x, 2), f.y, (360 - f.giro) % 360,
                 (not f.espejo) if f.ref == "logo" else f.espejo, f.ancho, f.alto, f.archivo, f.modo)
 
 
@@ -767,7 +892,7 @@ def pasos_instructivo(res, piezas: Sequence[Dict[str, Any]]) -> List[Dict[str, A
         k += 1
     if k == 1:
         return []
-    detras = sum(1 for c in man.colocados if c.cara in ("trasera", "izq"))
+    detras = sum(1 for c in man.colocados if c.cara.rpartition("_")[2] in ("trasera", "izq"))
     camara = "0,0,0,62,0,212,0" if detras > len(man.colocados) / 2 else "0,0,0,62,0,32,0"
     return [dict(titulo="Colocar los herrajes a mano", vista="herrajes_manuales", camara=camara,
                  defs={"paso": 99, "resaltar_manuales": True}, texto=texto)]

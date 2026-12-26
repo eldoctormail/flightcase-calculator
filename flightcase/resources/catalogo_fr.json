@@ -497,15 +497,41 @@
   "ref": "08-3780",
   "categoria": "rueda_otra",
   "nombre": "Rueda blanda para montaje en ángulo 50 mm",
-  "datos": {},
-  "verificado": true
+  "datos": {
+   "diametro": 48,
+   "banda": 44,
+   "montaje": "superficie",
+   "cuerpo": [
+    62,
+    57
+   ],
+   "carga": 25
+  },
+  "verificado": true,
+  "peso": 183,
+  "nota": "Medidas de la ficha de Adam Hall 3780 (50 kg por par). Lleva remaches de 4,8 mm; el dibujo de los agujeros no está publicado."
  },
  {
   "ref": "08-374505",
   "categoria": "rueda_otra",
   "nombre": "Rueda blanda empotrada para esquina 75 mm",
-  "datos": {},
-  "verificado": true
+  "datos": {
+   "diametro": 75,
+   "banda": 24,
+   "montaje": "embutida",
+   "calado": [
+    36.2,
+    57.1
+   ],
+   "cuerpo": [
+    65,
+    78
+   ],
+   "carga": 50
+  },
+  "verificado": false,
+  "peso": 290,
+  "nota": "Medidas de Adam Hall 37450 S, que parece ser la misma rueda con otro código. Confirmalas con la pieza antes de cortar."
  },
  {
   "ref": "LBD-R75G",

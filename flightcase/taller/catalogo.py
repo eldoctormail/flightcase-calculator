@@ -118,7 +118,15 @@ CATEGORIAS: List[Tuple[str, str, List[Tuple[str, str, Any, str]]]] = [
         ("carga", "Carga (kg)", "num", "Cuántos kg aguanta cada rueda, de la ficha del proveedor. Si la da por juego de 4, "
          "dividila por 3."),
     ]),
-    ("rueda_otra", "Otras ruedas", []),
+    ("rueda_otra", "Ruedas de canto y esquina", [
+        ("diametro", "Diámetro", "num", "Diámetro de la rueda (mm)."),
+        ("banda", "Ancho de rueda", "num", "Ancho de la rueda (mm)."),
+        ("montaje", "Montaje", ("embutida", "superficie"), "Embutida (lleva una muesca en la arista) o de superficie."),
+        ("calado", "Muesca", "par", "Muesca en la arista: a lo largo x cuánto entra en cada cara, en mm (sólo embutidas)."),
+        ("cuerpo", "Exterior", "par", "Medida de la pieza: a lo largo de la arista x alto en mm."),
+        ("carga", "Carga (kg)", "num", "Cuántos kg aguanta cada rueda, de la ficha del proveedor."),
+        ("remaches", "Remaches", "num", "Remaches o bulones por rueda."),
+    ]),
     ("cazoleta", "Cazoletas de rueda", [
         ("exterior", "Exterior", "par", "Medida de afuera del ala, ancho x largo en mm."),
         ("corte", "Calado", "par", "Calado en el piso, ancho x largo en mm."),
