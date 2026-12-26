@@ -115,6 +115,8 @@ CATEGORIAS: List[Tuple[str, str, List[Tuple[str, str, Any, str]]]] = [
         ("agujeros", "Agujeros", "par", "Distancia entre agujeros de la placa, largo x ancho en mm."),
         ("agujero_d", "Ø agujero", "num", "Diámetro de los agujeros de la placa (mm)."),
         ("freno", "Freno", "num", "0 = sin freno, 1 = freno de rueda, 2 = freno total (traba el giro)."),
+        ("carga", "Carga (kg)", "num", "Cuántos kg aguanta cada rueda, de la ficha del proveedor. Si la da por juego de 4, "
+         "dividila por 3."),
     ]),
     ("rueda_otra", "Otras ruedas", []),
     ("cazoleta", "Cazoletas de rueda", [

@@ -403,7 +403,9 @@
     60
    ],
    "agujero_d": 9,
-   "freno": 0
+   "freno": 0,
+   "carga": 100,
+   "peso": 660
   },
   "verificado": false
  },
@@ -443,7 +445,9 @@
     60
    ],
    "agujero_d": 9,
-   "freno": 0
+   "freno": 0,
+   "carga": 150,
+   "peso": 792
   },
   "verificado": true
  },
@@ -463,7 +467,9 @@
     60
    ],
    "agujero_d": 9,
-   "freno": 1
+   "freno": 1,
+   "carga": 150,
+   "peso": 1000
   },
   "verificado": true
  },

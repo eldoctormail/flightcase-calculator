@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from html import escape
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -44,6 +45,11 @@ from ...paths import bundled_resource
 from ...taller import configuraciones, estilos
 from ...taller.modelo import ENTEROS, CatalogoTaller, ResultadoTaller, calcular, catalogo_actual, fmt, parametros_por_defecto
 from ...taller.scad import escribir_proyecto, leer_proyecto, literal, valor_literal
+
+
+def _html(texto: Any) -> str:
+    return escape(str(texto), quote=False)
+
 
 # Opciones fijas de los parámetros de texto que las tienen
 OPCIONES: Dict[str, List[str]] = {
@@ -958,6 +964,7 @@ class TallerWidget(QWidget):
         self.lbl_avisos = QLabel()
         self.lbl_avisos.setWordWrap(True)
         self.lbl_avisos.setObjectName("avisos")
+        self.lbl_avisos.linkActivated.connect(lambda n: self.ir_al_aviso(int(n)))
         dl.addWidget(self.lbl_avisos)
         divisor.addWidget(derecha)
         divisor.setStretchFactor(0, 30)
@@ -1760,6 +1767,15 @@ class TallerWidget(QWidget):
             f" &nbsp;·&nbsp; {n_paneles} paneles, {sum(p.cantidad for p in res.perfiles)} tramos de perfil"
             + (f" &nbsp;·&nbsp; <b>Forro:</b> {len(fo.piezas)} piezas" if (fo := v.get("forro")) is not None and fo.piezas else "")
             + (f" &nbsp;·&nbsp; <b>Peso:</b> {pc.resumen()}" if (pc := v.get("peso")) else ""))
+        self._malla = self._equilibrio = None
+        try:
+            from ...taller import equilibrio as EQ
+            from ...taller.geometria import malla_3d
+            self._malla = malla_3d(res)
+            self._equilibrio = EQ.calcular(res, malla=self._malla)
+            res.avisos += [a for a in EQ.avisos(self._equilibrio) if a not in res.avisos]
+        except Exception:       # sin dibujo no hay centro de gravedad; lo dice _actualizar_3d
+            pass
         self._mostrar_peso(v.get("peso"))
         calados: Dict[str, int] = {}
         for c in res.calados:
@@ -1781,7 +1797,7 @@ class TallerWidget(QWidget):
         self._llenar(self.tabla_perfiles, [[p.nombre, p.descripcion, fmt(p.largo), str(p.cantidad), p.corte]
                                            for p in res.perfiles])
         self._llenar(self.tabla_herrajes, [[h.nombre, str(h.cantidad), h.detalle, h.ref] for h in res.herrajes])
-        self.lbl_avisos.setText("\n".join(f"⚠ {a}" for a in res.avisos))
+        self._poner_avisos(res)
         interior = v.get("interiores")
         forro = v.get("forro")
         txt_forro = ("<b>Forro:</b> " + "; ".join(res.info.get("forro", []))) if forro is not None and forro.piezas else ""
@@ -1822,6 +1838,10 @@ class TallerWidget(QWidget):
             txt += (f"<br><span style='color:#a15c00'>{kg(pc.estimado)} kg salen de valores estimados. "
                     "Para el peso real, cargá la densidad de la placa, los g/m de los perfiles y el peso de "
                     "cada herraje en el catálogo (Ctrl+K).</span>")
+        from ...taller.equilibrio import resumen
+        eq = resumen(getattr(self, "_equilibrio", None))
+        if eq:
+            txt += f"<br>{_html(eq)}"
         if pc.sin_dato:
             txt += ("<br><span style='color:#a15c00'>Sin peso (no suman): "
                     + ", ".join(dict.fromkeys(pc.sin_dato)) + ".</span>")
@@ -1837,7 +1857,8 @@ class TallerWidget(QWidget):
             from ...taller.produccion import colores_placa
             from ...taller.vista import VistaCase
             # la malla se arma con las tapas cerradas; abrirlas o sacar cajones sólo la mueve
-            self._vista_case = VistaCase(malla_3d(res), res)
+            self._vista_case = VistaCase(self._malla or malla_3d(res), res)
+            self._malla = None
             self.panel_vista.set_vista_case(self._vista_case)
             try:
                 self.vista_3d.set_colores_placa(colores_placa({"info": res.info}))
@@ -1848,7 +1869,48 @@ class TallerWidget(QWidget):
             from ...taller.malla import WireframeMesh3D
             self._vista_case = None          # vacía: que no quede dibujado el case anterior
             self.vista_3d.set_mesh(WireframeMesh3D())
-            self.lbl_avisos.setText(self.lbl_avisos.text() + f"\n(No se pudo armar la vista 3D: {e})")
+            self.lbl_avisos.setText(self.lbl_avisos.text() + f"<br>(No se pudo armar la vista 3D: {_html(e)})")
+
+    def _poner_avisos(self, res: ResultadoTaller) -> None:
+        """Los avisos; los que se sabe dónde se arreglan son enlaces."""
+        from ...taller.aviso_destino import destino
+        self._destinos = [destino(a, res, self.params) for a in res.avisos]
+        lineas = []
+        for i, (a, (panel, parametro)) in enumerate(zip(res.avisos, self._destinos)):
+            va = panel or parametro in self.editores or parametro == "herrajes_manuales" or parametro in self.MEDIDA_PARAMETRO.values()
+            lineas.append(f"⚠ <a href='{i}' style='color:#f0b44c'>{_html(a)}</a>" if va else f"⚠ {_html(a)}")
+        self.lbl_avisos.setText("<br>".join(lineas))
+        self.lbl_avisos.setToolTip("Clic en un aviso: muestra la pieza y el dato para corregirlo" if lineas else "")
+
+    def ir_al_aviso(self, i: int) -> None:
+        """Clic en un aviso: elige el panel en el 3D y abre la sección con el dato que lo corrige."""
+        if self.resultado is None or i >= len(self._destinos):
+            return
+        panel, parametro = self._destinos[i]
+        if parametro == "herrajes_manuales":
+            self.tabs.setCurrentWidget(self.herrajes)
+            return
+        if panel:
+            self.tabs.setCurrentIndex(0)
+            self.elegir_pieza(panel)
+        medida = next((c for c, p in self.MEDIDA_PARAMETRO.items() if p == parametro and c in ("ancho", "largo", "cuerpo", "tapa")), None)
+        if medida:
+            self.mostrar_grupo("medidas")
+            self.medidas[medida].setFocus()
+        elif parametro in self.editores:
+            self.ir_al_dato(parametro)
+
+    def ir_al_dato(self, parametro: str) -> None:
+        """Abre el grupo de la barra lateral donde está ese dato y lo deja a la vista, con el cursor."""
+        w = self.editores[parametro].widget
+        for clave, n in self._paginas.items():
+            scroll = self.toolbox.widget(n)
+            if scroll.isAncestorOf(w):
+                self.mostrar_grupo(clave)
+                QApplication.processEvents()        # la página recién mostrada todavía no tiene su tamaño
+                scroll.ensureWidgetVisible(w, 20, 80)
+                w.setFocus(Qt.FocusReason.OtherFocusReason)
+                return
 
     def _mostrar_datos(self, res: ResultadoTaller) -> None:
         """Barra de datos debajo de la vista 3D: medida, piezas, peso y avisos."""
@@ -2241,6 +2303,40 @@ class TallerWidget(QWidget):
         if self.isVisible():
             QMessageBox.information(self, "Exportar planos", f"Se guardaron los planos en:\n{ruta}")
         return ruta
+
+    def exportar_plantillas(self, ruta: Optional[str] = None) -> Optional[str]:
+        """PDF con las piezas elegidas en tamaño real, repartidas en hojas A4."""
+        from ...taller.planos.plantillas import generar_plantillas
+        from .plantillas_widget import PlantillasDialog
+        from .tarea import correr
+        if not self._listo_para_exportar("Plantillas 1:1", para_cortar=True):
+            return None
+        dlg = PlantillasDialog(self, self.resultado)
+        if not ruta:
+            if not dlg.exec():
+                return None
+            ruta, _ = QFileDialog.getSaveFileName(self, "Plantillas 1:1", f"Plantillas - {self._nombre_case()}.pdf", "PDF (*.pdf)")
+            if not ruta:
+                return None
+            if not ruta.lower().endswith(".pdf"):
+                ruta += ".pdf"
+        piezas, trazos, agujeros, nombre, destino = dlg.elegidas(), dlg.trazos, dlg.agujeros(), self._nombre_case(), ruta
+        try:
+            n = correr(self, "Plantillas 1:1", lambda av: generar_plantillas(destino, piezas, trazos, agujeros, nombre))
+        except Exception as e:
+            QMessageBox.critical(self, "Plantillas 1:1", f"No se pudieron generar las plantillas:\n{e}")
+            return None
+        if self.isVisible():
+            QMessageBox.information(self, "Plantillas 1:1", f"{n} hojas A4 en:\n{ruta}\n\nImprimilas al 100 %, sin ajustar a la página.")
+        return ruta
+
+    def que_medir(self) -> None:
+        """Los artículos del catálogo con medidas sin confirmar, para medirlos de a uno."""
+        from .medir_widget import MedirDialog
+        dlg = MedirDialog(self, self.resultado)
+        dlg.exec()
+        if dlg.cambiado:
+            self.catalogo_cambiado()
 
     # --- Varios cases juntos y lo que hay en el taller ---
 
