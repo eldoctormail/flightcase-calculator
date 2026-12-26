@@ -301,7 +301,7 @@ _RUIDO = np.random.default_rng(7).random((256, 256)).astype(np.float32)
 def _ruido(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     """Ruido de valores 2D suave (0..1), periódico cada 256 unidades."""
     xi, yi = np.floor(x), np.floor(y)
-    fx, fy = x - xi, y - yi
+    fx, fy = (x - xi).astype(np.float32), (y - yi).astype(np.float32)
     fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
     xi, yi = xi.astype(np.int64) & 255, yi.astype(np.int64) & 255
     x1, y1 = (xi + 1) & 255, (yi + 1) & 255

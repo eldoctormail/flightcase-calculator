@@ -2175,24 +2175,34 @@ class TallerWidget(QWidget):
         return True
 
     def exportar(self, carpeta: Optional[str] = None):
-        from ...taller.produccion import exportar
+        """El paquete en `carpeta`; sin carpeta, pregunta qué generar y dónde."""
+        from ...taller.produccion import Cancelado, exportar
+        from .tarea import correr
+        partes: Dict[str, bool] = {}
         if not self._listo_para_exportar("Paquete del taller", para_cortar=True):
             return None
         if not carpeta:
+            from .exportar_widget import elegir_partes
+            elegidas = elegir_partes(self)
+            if elegidas is None:
+                return None
+            partes = elegidas
             base = QFileDialog.getExistingDirectory(self, "Carpeta para el paquete del taller")
             if not base:
                 return None
             nombre = os.path.splitext(os.path.basename(self.ruta))[0] if self.ruta else "case"
             carpeta = os.path.join(base, f"salida_{nombre}")
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        from .placas_widget import girar_permitido
+        res, rotar = self.resultado, girar_permitido()
         try:
-            from .placas_widget import girar_permitido
-            paq = exportar(self.resultado, carpeta, rotar=girar_permitido())
+            paq = correr(self, "Exportar paquete", lambda av: exportar(res, carpeta, rotar=rotar, avance=av, **partes))
+        except Cancelado:
+            QMessageBox.information(self, "Paquete del taller", "Exportación cancelada. Los archivos que ya estaban "
+                                    f"hechos quedaron en:\n{carpeta}\n\nEl paquete está incompleto.")
+            return None
         except Exception as e:
-            QApplication.restoreOverrideCursor()
             QMessageBox.critical(self, "Paquete del taller", f"No se pudo generar el paquete:\n{e}")
             return None
-        QApplication.restoreOverrideCursor()
         avisos = ("\n\nAvisos:\n" + "\n".join(f"• {a}" for a in paq.avisos)) if paq.avisos else ""
         QMessageBox.information(self, "Paquete del taller",
                                 f"Se generaron {len(paq.archivos)} archivos en:\n{carpeta}{avisos}")
@@ -2203,8 +2213,9 @@ class TallerWidget(QWidget):
         sin el resto del paquete."""
         import shutil
         import tempfile
-        from ...taller.produccion import exportar
+        from ...taller.produccion import Cancelado, exportar
         from .placas_widget import girar_permitido
+        from .tarea import correr
         if not self._listo_para_exportar("Exportar planos", para_cortar=True):
             return None
         nombre = os.path.splitext(os.path.basename(self.ruta))[0] if self.ruta else "case"
@@ -2214,16 +2225,18 @@ class TallerWidget(QWidget):
                 return None
             if not ruta.lower().endswith(".pdf"):
                 ruta += ".pdf"
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        res, rotar = self.resultado, girar_permitido()
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                exportar(self.resultado, os.path.join(tmp, f"salida_{nombre}"), rotar=girar_permitido(), step=False)
-                shutil.copyfile(os.path.join(tmp, f"salida_{nombre}", "planos.pdf"), ruta)
+                salida = os.path.join(tmp, f"salida_{nombre}")
+                correr(self, "Exportar planos", lambda av: exportar(res, salida, rotar=rotar, step=False,
+                                                                    instructivo=False, etiquetas=False, avance=av))
+                shutil.copyfile(os.path.join(salida, "planos.pdf"), ruta)
+        except Cancelado:
+            return None
         except Exception as e:
-            QApplication.restoreOverrideCursor()
             QMessageBox.critical(self, "Exportar planos", f"No se pudieron generar los planos:\n{e}")
             return None
-        QApplication.restoreOverrideCursor()
         if self.isVisible():
             QMessageBox.information(self, "Exportar planos", f"Se guardaron los planos en:\n{ruta}")
         return ruta
