@@ -26,7 +26,9 @@ def _filas(res):
     f["HERRAJE"] = [[h.nombre, h.cantidad, h.detalle, h.ref] for h in res.herrajes]
     f["PANELMAT"] = res.panelmat
     f["BANDEJA"] = res.bandejas
-    f["AVISO"] = [[a] for a in res.avisos]
+    # avisos de la app que OpenSCAD no tiene: solape del sistema híbrido y manijas debajo del aluminio
+    f["AVISO"] = [[a] for a in res.avisos if not a.startswith("No cortes todavía con el sistema de perfil híbrido")
+                  and "(manija_sep) el calado queda debajo del aluminio" not in a]
     return {k: [[fmt(x) if not isinstance(x, str) else x for x in fila] for fila in v] for k, v in f.items() if v}
 
 
@@ -39,11 +41,19 @@ def _igual(a: str, b: str) -> bool:
         return False
 
 
+# OpenSCAD deja las dos manijas de este case debajo del ángulo; la app pone una sola. Con la separación
+# de OpenSCAD escrita a mano se sigue comparando todo lo demás.
+SEPARACION = {"mi_case_laterales_cubren": 230}
+
+
 @pytest.mark.parametrize("caso", GOLDEN, ids=[g.stem for g in GOLDEN])
 def test_igual_que_openscad(caso):
     data = json.loads(caso.read_text(encoding="utf-8"))
     esperado = data["datos"]
-    obtenido = _filas(calcular(data["params"]))
+    params = data["params"]
+    if caso.stem in SEPARACION:
+        params = dict(params, manija_sep=SEPARACION[caso.stem])
+    obtenido = _filas(calcular(params))
     if "INFO" in esperado:
         esperado["INFO"] = sorted(esperado["INFO"])
         obtenido["INFO"] = sorted(obtenido.get("INFO", []))

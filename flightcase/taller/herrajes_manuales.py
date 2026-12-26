@@ -433,10 +433,15 @@ def _logo(f: Fila, base: str) -> Tuple[List[List[Tuple[float, float]]], float, f
     return lineas, w, h, None
 
 
+_DE_LAS_REGLAS = {"manija": "la manija", "manija_sup": "la manija", "cierre": "el cierre", "cierre_acceso": "el cierre",
+                  "encastre": "el plato de apilado", "cazoleta": "la cazoleta de la rueda", "rueda": "la rueda",
+                  "pie": "el pie"}
+
+
 def aplicar(P: Dict[str, Any], geo: Dict[str, Any], paneles: Sequence[Any], X: float, Y: float, Z: float,
-            calados_auto: Sequence[Any], cat: CatalogoTaller) -> ResultadoManuales:
-    """Resuelve P["herrajes_manuales"] contra las caras del case (`calados_auto`: los calados
-    que ya puso el modelo, para avisar si se pisan)."""
+            calados_auto: Sequence[Any], cat: CatalogoTaller, marcas_auto: Sequence[Any] = ()) -> ResultadoManuales:
+    """Resuelve P["herrajes_manuales"] contra las caras del case (`calados_auto` y `marcas_auto`:
+    los calados y herrajes que ya puso el modelo, para avisar si se pisan)."""
     from .modelo import Calado, Marca
     R = ResultadoManuales()
     filas = P.get("herrajes_manuales") or []
@@ -629,6 +634,24 @@ def aplicar(P: Dict[str, Any], geo: Dict[str, Any], paneles: Sequence[Any], X: f
         for b in sup[a_i + 1:]:
             if a.panel == b.panel and _solapa(a.rect_vista, b.rect_vista) and a.cara == b.cara:
                 R.avisos.append(s(a.nombre, " y ", b.nombre, " (a mano) se pisan en ", nombres_panel.get(a.panel, a.panel), "."))
+
+    # y con los herrajes de las reglas (los que llevan calado propio ya se compararon arriba)
+    autos = [(c, _DE_LAS_REGLAS.get(c.tipo, f"el calado de {c.tipo}")) for c in calados_auto
+             if not c.tipo.startswith("agujero") and "rebaje" not in c.tipo]
+    autos += [(m, _DE_LAS_REGLAS[m.tipo]) for m in list(marcas_auto) if m.tipo in ("manija_sup", "rueda", "pie")]
+    for a in sup:
+        if any(not c.tipo.startswith("agujero") for c in a.calados):
+            continue
+        cara = lista_caras[a.cara]
+        r = cara.rect_a_cara(a.rect_vista)
+        pc = cara.panel(a.panel)
+        en_p = _rect(*cara.cara_a_panel(pc, r[0], r[1]), *cara.cara_a_panel(pc, r[2], r[3]))
+        pisa = [que for o, que in autos if o.panel == a.panel
+                and _solapa(en_p, (o.x - o.ancho / 2, o.y - o.alto / 2, o.x + o.ancho / 2, o.y + o.alto / 2)
+                            if hasattr(o, "x") else
+                            (o.cx - o.ancho / 2, o.cy - o.alto / 2, o.cx + o.ancho / 2, o.cy + o.alto / 2))]
+        for que in dict.fromkeys(pisa):
+            R.avisos.append(s(a.nombre, " (a mano) queda encima de ", que, " en ", nombres_panel.get(a.panel, a.panel), "."))
 
     _lista(R, cat)
     return R
