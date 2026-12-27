@@ -115,7 +115,7 @@ def test_editor_aplica_estilo_y_guarda_uno_propio(widget):
     widget.aplicar_estilo("rack_dos_tapas")
     assert widget.resultado.info["tipo"][:2] == ["2", "frontal"]
     assert widget.params["int_ancho"] == 700
-    assert widget.editores["orientacion"].widget.currentText() == "frontal"
+    assert widget.editores["orientacion"].valor() == "frontal"
     assert widget.lbl_estilo.text()
 
     id_propio = widget.guardar_estilo("Mi rack")

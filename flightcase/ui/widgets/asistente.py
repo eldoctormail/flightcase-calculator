@@ -3,6 +3,7 @@ paso a paso y sin recorrer todas las secciones del Taller."""
 
 from __future__ import annotations
 
+from html import escape
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Qt
@@ -12,12 +13,15 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QPushButton,
     QRadioButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -26,8 +30,9 @@ from PySide6.QtWidgets import (
 )
 
 from ...taller import biblioteca as B
-from ...taller import estilos
+from ...taller import estilos, familias
 from ...taller.modelo import calcular, fmt, interior_para_exterior, parametros_por_defecto
+from .inicio_widget import Dibujante, Tarjeta
 
 U_MM = B.U_MM
 ANCHO_RACK = 490.0          # 19" (482,6) más juego y rieles
@@ -43,38 +48,64 @@ def _mm(minimo: float = 1, maximo: float = 5000, valor: float = 0) -> QDoubleSpi
 
 
 class _PaginaEstilo(QWizardPage):
+    """Las familias de cases con su dibujo, como en la pantalla de inicio; cada una con sus variantes."""
+
+    COLUMNAS = 3
+
     def __init__(self) -> None:
         super().__init__()
         self.setTitle("1. ¿Qué tipo de case?")
         self.setSubTitle("La forma de armado: tapas, bisagras, ruedas y accesorios. Después se puede cambiar.")
+        self._elegido: Optional[estilos.Estilo] = None
+        self._por_clave: Dict[str, Tarjeta] = {}
+        self._dibujante = Dibujante(self)
+        self._dibujante.lista.connect(lambda clave, ruta: self._por_clave[clave].poner_imagen(ruta))
         lay = QVBoxLayout(self)
-        self.lista = QListWidget()
-        for e in estilos.todos():
-            item = QListWidgetItem(e.nombre + ("  (propio)" if e.propio else ""))
-            item.setData(Qt.UserRole, e.id)
-            item.setToolTip(e.descripcion)
-            self.lista.addItem(item)
-        self.lista.setCurrentRow(0)
-        self.lista.currentRowChanged.connect(self._mostrar)
-        lay.addWidget(self.lista, 1)
+        cont = QWidget()
+        cont.setObjectName("paginaInicio")
+        g = QGridLayout(cont)
+        g.setContentsMargins(0, 4, 8, 8)
+        g.setSpacing(10)
+        self.tarjetas: List[Tarjeta] = []
+        for n, fam in enumerate(familias.agrupar(estilos.todos())):
+            t = Tarjeta(fam.nombre, fam.descripcion, fam, fam.estilos)
+            t.elegida.connect(lambda e: self.seleccionar(e.id))
+            g.addWidget(t, n // self.COLUMNAS, n % self.COLUMNAS)
+            self.tarjetas.append(t)
+            primero = fam.estilos[0]
+            self._por_clave[primero.id] = t
+            ruta = familias.miniatura(primero)
+            if ruta:
+                t.poner_imagen(ruta)
+            else:                       # un estilo propio, la primera vez
+                self._dibujante.pedir(primero.id, lambda e=primero: familias.dibujar_miniatura(e))
+        for c in range(self.COLUMNAS):
+            g.setColumnStretch(c, 1)
+        g.setRowStretch(g.rowCount(), 1)
+        scroll = QScrollArea()
+        scroll.setObjectName("scrollInicio")
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(cont)
+        lay.addWidget(scroll, 1)
         self.lbl = QLabel()
         self.lbl.setWordWrap(True)
-        self.lbl.setStyleSheet("font-style:italic")
         lay.addWidget(self.lbl)
-        self._mostrar()
-
-    def _mostrar(self, *_args) -> None:
-        e = self.estilo()
-        self.lbl.setText(e.descripcion if e else "")
+        if self.tarjetas:
+            self.seleccionar(self.tarjetas[0].variantes[0].id)
 
     def estilo(self) -> Optional[estilos.Estilo]:
-        item = self.lista.currentItem()
-        return estilos.buscar(item.data(Qt.UserRole)) if item else None
+        return self._elegido
 
     def seleccionar(self, id_estilo: str) -> None:
-        for i in range(self.lista.count()):
-            if self.lista.item(i).data(Qt.UserRole) == id_estilo:
-                self.lista.setCurrentRow(i)
+        e = estilos.buscar(id_estilo)
+        if e is None:
+            return
+        self._elegido = e
+        for t in self.tarjetas:
+            t.marcar(e)
+        self.lbl.setText(f"<b>{escape(e.nombre)}.</b> {escape(e.descripcion)}")
 
 
 class _PaginaInterior(QWizardPage):
@@ -310,7 +341,7 @@ class AsistenteCase(QWizard):
         super().__init__(parent)
         self.setWindowTitle("Asistente de case nuevo")
         self.setWizardStyle(QWizard.ClassicStyle)
-        self.resize(720, 560)
+        self.resize(980, 720)
         self.setButtonText(QWizard.NextButton, "Siguiente >")
         self.setButtonText(QWizard.BackButton, "< Atrás")
         self.setButtonText(QWizard.FinishButton, "Terminar")
@@ -392,6 +423,8 @@ class AsistenteCase(QWizard):
         if exterior:
             p.update(interior_para_exterior(p, ancho, largo, alto))
             p = con_estilo(p)                           # base de ruedas automática con las medidas finales
+        if e:
+            p["estilo_app"] = e.id                      # el Taller muestra con qué estilo se hizo
         return p
 
     def accept(self) -> None:

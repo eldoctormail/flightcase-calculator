@@ -94,6 +94,35 @@ def solape_hibrido(P: Dict[str, Any], res: Any) -> float:
     return res.valores["placa_esp"] + float(P["hibrido_pared"]) - float(P["hibrido_descuento"])
 
 
+NO_CORTAR = "NO CORTAR así: "
+LADO_MINIMO = 15.0      # mm: un panel más angosto que esto no se puede armar
+
+
+def avisos_medidas(P: Dict[str, Any], res: Any) -> List[str]:
+    """Medidas con las que el case no se puede armar (un cero de menos, por ejemplo) y opciones que no existen."""
+    from . import campos
+    from .modelo import fmt
+    out: List[str] = []
+    for nombre, valor in campos.opciones_invalidas(P):
+        out.append(f"«{valor}» no es una opción de {nombre}: elegí una de la lista.")
+    nombres = campos.nombres_medidas(P.get("orientacion"))
+    malas = [(nombres[c].lower(), P[k]) for c, k in (("ancho", "int_ancho"), ("largo", "int_prof"), ("cuerpo", "int_alto_cuerpo"),
+                                                     ("tapa", "int_alto_tapa")) if float(P[k]) <= 0
+             and not (c == "tapa" and P.get("forma") == "slam")]          # la tapa slam es plana
+    # la base de ruedas suelta no tiene interior ni tapa
+    if malas and P.get("forma") != "tabla":
+        return out + [f"{NO_CORTAR}el {n} interior es de {fmt(v)} mm." for n, v in malas]
+    pata = 0.0 if P.get("forma", "caja") != "caja" else float((res.valores["geo"].get("esq_pata") or 0))
+    for c, k in (("ancho", "ext_ancho"), ("largo", "ext_prof"), ("alto", "ext_alto")):
+        if pata and res.valores[k] < 2 * pata:
+            out.append(f"{NO_CORTAR}el {nombres[c].lower()} por fuera es de {fmt(res.valores[k])} mm y ahí van dos "
+                       f"esquineros de {fmt(pata)} mm. Revisá si falta un cero en las medidas.")
+    for p in res.paneles:
+        if min(p.ancho, p.alto) < LADO_MINIMO:
+            out.append(f"{NO_CORTAR}{p.nombre} queda de {fmt(p.ancho)} × {fmt(p.alto)} mm. Revisá las medidas del case.")
+    return out
+
+
 def avisos_control(res: Any) -> List[str]:
     from .modelo import fmt
     out: List[str] = []
@@ -102,7 +131,7 @@ def avisos_control(res: Any) -> List[str]:
         k = (f.nombre, f.tipo.replace(" a mano", ""))
         peor[k] = max(peor.get(k, 0.0), f.sale)
     for (nombre, tipo), sale in peor.items():
-        out.append(f"NO CORTAR así: en {nombre} el calado de {NOMBRES.get(tipo, tipo)} se sale "
+        out.append(f"{NO_CORTAR}en {nombre} el calado de {NOMBRES.get(tipo, tipo)} se sale "
                    f"{fmt(round(sale, 1))} mm de la placa. Cambiá el herraje, su posición o la medida del case.")
     for nombre, que, d in cierres_encimados(res):
         out.append(f"En {nombre} los {que} quedan encimados (a {fmt(round(d, 1))} mm entre centros): poné menos."

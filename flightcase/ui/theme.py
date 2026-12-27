@@ -1,13 +1,27 @@
 """UI styling, color palettes, and themes for LBD Flightcase Maker."""
 
+import re
 from pathlib import Path
 
-# Load central stylesheet from resources
-_QSS_PATH = Path(__file__).resolve().parent.parent / "resources" / "dark-desktop.qss"
-if _QSS_PATH.is_file():
-    DARK_THEME_QSS = _QSS_PATH.read_text(encoding="utf-8")
-else:
-    DARK_THEME_QSS = ""
+_RECURSOS = Path(__file__).resolve().parent.parent / "resources"
+_QSS_PATH = _RECURSOS / "dark-desktop.qss"
+
+# Tamaño de letra de la app (Ver → Tamaño de letra): nombre y escala
+TAMANOS_LETRA = {"chica": ("Chica", 0.9), "normal": ("Normal", 1.0), "grande": ("Grande", 1.15),
+                 "muy_grande": ("Muy grande", 1.3)}
+
+
+def hoja_de_estilo(tamano: str = "normal") -> str:
+    """La hoja de estilo con la letra en ese tamaño. Las letras van en píxeles: en puntos, en la Mac
+    se veían un 25 % más chicas que en Windows (ahí un punto es un píxel)."""
+    if not _QSS_PATH.is_file():
+        return ""
+    escala = TAMANOS_LETRA.get(tamano, TAMANOS_LETRA["normal"])[1]
+    qss = _QSS_PATH.read_text(encoding="utf-8").replace("@DIBUJOS@", (_RECURSOS / "iconos").as_posix())
+    return re.sub(r"font-size: ([\d.]+)px", lambda m: f"font-size: {round(float(m[1]) * escala)}px", qss)
+
+
+DARK_THEME_QSS = hoja_de_estilo()
 
 COLORS = {
     "bg_schema": "#18181f",

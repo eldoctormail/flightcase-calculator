@@ -7,78 +7,23 @@ from __future__ import annotations
 import os
 from typing import Callable, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QThreadPool, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QLayout, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
+                               QLineEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
 from ...taller import estilos as _estilos
 from ...taller import familias as _familias
 from ...taller.estilos import Estilo
 from .barra_3d import _icono
+from .flujo import Flujo
 
 COLUMNAS = 3
 ALTO_IMAGEN = 118
 
 
-class _Flujo(QLayout):
-    """Pone los widgets en fila y pasa a la siguiente cuando no entran (los chips)."""
-
-    def __init__(self, parent: Optional[QWidget] = None, espacio: int = 5) -> None:
-        super().__init__(parent)
-        self._items = []
-        self._esp = espacio
-        self.setContentsMargins(0, 0, 0, 0)
-
-    def addItem(self, item) -> None:  # noqa: N802
-        self._items.append(item)
-
-    def count(self) -> int:
-        return len(self._items)
-
-    def itemAt(self, i: int):  # noqa: N802
-        return self._items[i] if 0 <= i < len(self._items) else None
-
-    def takeAt(self, i: int):  # noqa: N802
-        return self._items.pop(i) if 0 <= i < len(self._items) else None
-
-    def expandingDirections(self):  # noqa: N802
-        return Qt.Orientation(0)
-
-    def hasHeightForWidth(self) -> bool:  # noqa: N802
-        return True
-
-    def heightForWidth(self, ancho: int) -> int:  # noqa: N802
-        return self._acomodar(QRect(0, 0, ancho, 0), True)
-
-    def setGeometry(self, rect: QRect) -> None:  # noqa: N802
-        super().setGeometry(rect)
-        self._acomodar(rect, False)
-
-    def sizeHint(self) -> QSize:  # noqa: N802
-        return self.minimumSize()
-
-    def minimumSize(self) -> QSize:  # noqa: N802
-        s = QSize()
-        for it in self._items:
-            s = s.expandedTo(it.minimumSize())
-        return s
-
-    def _acomodar(self, rect: QRect, solo_medir: bool) -> int:
-        x, y, alto_fila = rect.x(), rect.y(), 0
-        for it in self._items:
-            t = it.sizeHint()
-            if x + t.width() > rect.right() + 1 and alto_fila > 0:
-                x, y, alto_fila = rect.x(), y + alto_fila + self._esp, 0
-            if not solo_medir:
-                it.setGeometry(QRect(QPoint(x, y), t))
-            x += t.width() + self._esp
-            alto_fila = max(alto_fila, t.height())
-        return y + alto_fila - rect.y()
-
-
-class _Dibujante(QObject):
+class Dibujante(QObject):
     """Dibuja miniaturas que faltan en un hilo aparte y avisa cuando están."""
 
     lista = Signal(str, str)          # clave, ruta del png
@@ -102,7 +47,7 @@ def _imagen(ruta: Optional[str], ancho: int, alto: int) -> QPixmap:
                      Qt.TransformationMode.SmoothTransformation)
 
 
-class _Tarjeta(QFrame):
+class Tarjeta(QFrame):
     """Una tarjeta: imagen, nombre, texto y (en las familias) un chip por variante."""
 
     elegida = Signal(object)          # lo que representa la tarjeta (un Estilo o la ruta de un case)
@@ -146,7 +91,7 @@ class _Tarjeta(QFrame):
             caja = QWidget()
             caja.setObjectName("chipsTarjeta")
             self._caja_chips = caja
-            flujo = _Flujo(caja)
+            flujo = Flujo(caja)
             caja.setContentsMargins(10, 4, 10, 0)
             for e in self.variantes:
                 c = QPushButton(("★ " if e.propio else "") + _familias.nombre_corto(e))
@@ -215,9 +160,9 @@ class PantallaInicio(QDialog):
         self.plantilla: Optional[str] = None
         self.ultimo = ultimo if ultimo and os.path.isfile(ultimo) else None
         self._recientes = [r for r in (recientes or []) if os.path.isfile(r)]
-        self.tarjetas: Dict[str, List[_Tarjeta]] = {"familias": [], "todos": [], "plantillas": []}
-        self._por_clave: Dict[str, List[_Tarjeta]] = {}
-        self._dibujante = _Dibujante(self)
+        self.tarjetas: Dict[str, List[Tarjeta]] = {"familias": [], "todos": [], "plantillas": []}
+        self._por_clave: Dict[str, List[Tarjeta]] = {}
+        self._dibujante = Dibujante(self)
         self._dibujante.lista.connect(self._miniatura_lista)
         self.lista_estilos = _estilos.todos()
         self.familias = _familias.agrupar(self.lista_estilos)
@@ -360,7 +305,7 @@ class PantallaInicio(QDialog):
             items = [(os.path.splitext(os.path.basename(r))[0], self._texto_plantilla(r), r, None)
                      for r in self._recientes[:24]]
         for n, (titulo, texto, valor, variantes) in enumerate(items):
-            t = _Tarjeta(titulo, texto, valor, variantes)
+            t = Tarjeta(titulo, texto, valor, variantes)
             t.elegida.connect(self.elegir)
             g.addWidget(t, n // COLUMNAS, n % COLUMNAS)
             self.tarjetas[clave].append(t)
@@ -476,7 +421,7 @@ class PantallaInicio(QDialog):
         return pie
 
     # ------------------------------------------------------------------ miniaturas
-    def _cargar_imagen(self, t: _Tarjeta, valor) -> None:
+    def _cargar_imagen(self, t: Tarjeta, valor) -> None:
         clave, ruta, dibujar = self._miniatura_de(valor)
         self._por_clave.setdefault(clave, []).append(t)
         if ruta:

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..letra import pixeles
 from ...taller import placas as P
 
 COLORES = ["#e8c99b", "#cfe0c3", "#c9d9ee", "#f0c9c9", "#e3d1ee", "#f5e6a8", "#cde8e6"]
@@ -99,7 +100,7 @@ class _Lienzo(QWidget):
                 if r.width() > 90 and r.height() > 34:
                     texto += f"  {pz.get('nombre_corto', '')}\n{_f(pz['w'])} × {_f(pz['h'])}" + \
                              ("  (girada)" if pz["rot"] else "")
-                letra.setPointSizeF(8 if min(r.width(), r.height()) > 30 else 6.5)
+                letra.setPixelSize(max(pixeles(self.font()) - 2, 9) if min(r.width(), r.height()) > 30 else 9)
                 p.setFont(letra)
                 p.setPen(QColor("#202020"))
                 p.save()
@@ -118,11 +119,11 @@ class _Lienzo(QWidget):
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRect(r.adjusted(2, 2, -2, -2))
                 if r.width() > 80 and r.height() > 16:
-                    letra.setPointSizeF(7.5)
+                    letra.setPixelSize(max(pixeles(self.font()) - 3, 9))
                     p.setFont(letra)
                     p.setPen(QColor("#2b8a3e"))
                     p.drawText(r, Qt.AlignmentFlag.AlignCenter, f"retazo {_f(ret[2])} × {_f(ret[3])}")
-            letra.setPointSizeF(self.font().pointSizeF())
+            letra.setPixelSize(pixeles(self.font()))
             y += H + self.ENTRE
         p.end()
 

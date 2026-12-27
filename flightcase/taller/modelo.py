@@ -239,7 +239,8 @@ def calcular(params: Optional[Dict[str, Any]] = None, catalogo: Optional[Catalog
     res.valores["dxf_capas"] = list(P.get("dxf_capas") or [])
     res.avisos[:0] = _fx.avisos
     res.avisos += _mi.avisos_paso(P, cat)
-    from .control import avisos_control, solape_hibrido
+    from .control import avisos_control, avisos_medidas, solape_hibrido
+    res.avisos[:0] = avisos_medidas(P, res)
     res.avisos += avisos_control(res)
     solape = solape_hibrido(P, res)
     if solape > 0.05:

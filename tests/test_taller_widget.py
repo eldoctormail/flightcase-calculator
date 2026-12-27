@@ -29,16 +29,19 @@ def test_cambiar_un_parametro_recalcula(widget):
     widget.editores["int_ancho"].widget.setValue(800)
     widget.recalcular()
     assert widget.resultado.valores["ext_ancho"] == pytest.approx(ancho_antes + 200)
-    widget.editores["sistema"].widget.setCurrentText("hibrido")
+    widget.editores["sistema"].widget.setCurrentIndex(1)
     widget.recalcular()
     assert widget.resultado.info["sistema"] == ["hibrido"]
 
 
 def test_lista_mal_escrita_no_rompe(widget):
-    widget.editores["piezas_extra"].widget.setText('[["Base", 400, 300')
+    widget.editores["corredera_largos"].widget.setText("250, 3oo")
     widget.recalcular()
     assert "lista" in widget.lbl_avisos.text()
-    widget.editores["piezas_extra"].widget.setText('[["Base", 400, 300, 18]]')
+    widget.editores["corredera_largos"].widget.setText("250, 300")
+    widget.recalcular()
+    assert widget.params["corredera_largos"] == [250, 300]
+    widget.editores["piezas_extra"].agregar_filas([["Base", 400, 300, 18]])
     widget.recalcular()
     assert widget.params["piezas_extra"] == [["Base", 400, 300, 18]]
     assert widget.resultado.extras
@@ -47,7 +50,7 @@ def test_lista_mal_escrita_no_rompe(widget):
 def test_guardar_y_abrir_scad(widget, tmp_path):
     widget.editores["int_ancho"].widget.setValue(482)
     widget.editores["manijas"].widget.setChecked(False)
-    widget.editores["ruedas"].widget.setValue(4)
+    widget.editores["ruedas"].widget.setCurrentIndex(1)
     ruta = tmp_path / "rack.scad"
     widget.guardar(str(ruta))
     leido = leer_proyecto(ruta)
