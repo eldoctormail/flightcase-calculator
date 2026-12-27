@@ -123,6 +123,10 @@ def test_buscador_lleva_al_dato(ventana):
     t.buscador.clear()
     QTest.keyClicks(t.buscador, "ancho")
     assert t.buscador.resultados[0] == "int_ancho"
+    ventana.show()
+    QTest.keyClicks(t.buscador, " int")
+    ventana.hide()
+    assert QApplication.activePopupWidget() is None       # con una lista abierta no se autoguarda
 
 
 def test_el_estilo_se_guarda_con_el_case(ventana, tmp_path):
@@ -150,6 +154,18 @@ def test_una_medida_imposible_avisa_y_pregunta_antes_de_exportar(ventana, monkey
     textos = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: textos.append(a[2]) or QMessageBox.Cancel)
     assert not t._listo_para_exportar("Paquete", para_cortar=True) and textos
+
+
+def test_el_panel_no_se_corta_y_los_avisos_usan_los_nombres(ventana):
+    t = ventana.taller_widget
+    t.aplicar_estilo("rack_audio", con_medidas=True)       # dos tapas y parado: los nombres más largos
+    for pagina in range(t.toolbox.count()):
+        assert t.toolbox.widget(pagina).widget().minimumSizeHint().width() <= t.panel_izq.minimumWidth()
+    assert len(t.lbl_estilo.text()) <= t.LARGO_DESCRIPCION
+    ventana.resize(1100, 640)
+    QApplication.processEvents()
+    assert t.lbl_estilo.height() >= t.lbl_estilo.heightForWidth(t.lbl_estilo.width())       # entera, sin cortar
+    assert t._con_nombres("activá rack_traseros") == "activá «Rieles traseros»"
 
 
 def test_botones_de_qt_en_castellano():

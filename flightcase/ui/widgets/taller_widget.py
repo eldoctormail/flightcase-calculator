@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import textwrap
 from html import escape
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QImage, QPainter
 from PySide6.QtWidgets import (
     QApplication,
@@ -618,6 +620,30 @@ class _EditorTabla:
         return out
 
 
+class _NotaEntera(QLabel):
+    """Texto de varios renglones que pide el alto justo para su ancho: en un panel apretado no se corta."""
+
+    def _ajustar(self):
+        self.setMinimumHeight(max(0, self.heightForWidth(self.width())) if self.text() else 0)
+
+    def setText(self, texto):
+        super().setText(texto)
+        self._ajustar()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._ajustar()
+
+    def changeEvent(self, ev):
+        super().changeEvent(ev)
+        if ev.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):     # letra más grande en Ver
+            self._ajustar()
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self._ajustar()
+
+
 class TallerWidget(QWidget):
     """Editor de un case con las reglas del taller (las del generador de OpenSCAD)."""
 
@@ -824,10 +850,10 @@ class TallerWidget(QWidget):
             self.btn_borrar_estilo.clicked.connect(lambda: self.borrar_estilo())
             fila_b.addWidget(self.btn_borrar_estilo)
             fe.addLayout(fila_b)
-            self.lbl_estilo = QLabel()     # descripción del estilo (completa en el tooltip)
+            self.lbl_estilo = _NotaEntera()     # descripción del estilo (completa en el tooltip)
             self.lbl_estilo.setObjectName("nota")
             self.lbl_estilo.setWordWrap(True)
-            self.lbl_estilo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            self.lbl_estilo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             fe.addWidget(self.lbl_estilo)
             pl.addWidget(caja_estilo)
         self.toolbox = QStackedWidget()      # páginas del panel (el nombre viene del QToolBox de antes)
@@ -1144,6 +1170,7 @@ class TallerWidget(QWidget):
         while self.barra_tapas.count():
             w = self.barra_tapas.takeAt(0).widget()
             if w is not None:
+                w.hide()              # se borra después: que no se vea debajo de los nuevos
                 w.deleteLater()
         pv = self.panel_vista
         for i, nombre in enumerate(pv.nombres_tapas):
@@ -1186,9 +1213,11 @@ class TallerWidget(QWidget):
         self._estilos = {e.id: e for e in lista}
         self._mostrar_estilo()
 
+    LARGO_DESCRIPCION = 150      # unos tres renglones; entera, en el tooltip
+
     def _mostrar_estilo(self) -> None:
         e = self._estilos.get(self.cmb_estilo.currentData() or "")
-        self.lbl_estilo.setText(e.descripcion if e else "")
+        self.lbl_estilo.setText(textwrap.shorten(e.descripcion, self.LARGO_DESCRIPCION, placeholder="…") if e else "")
         self.lbl_estilo.setToolTip(e.descripcion if e else "")
         self.btn_borrar_estilo.setEnabled(bool(e and e.propio))
 
@@ -1410,6 +1439,7 @@ class TallerWidget(QWidget):
             sp.valueChanged.connect(lambda val, c=clave: self._medida_editada(c, val))
             fila, col, ancho = lugar[clave]
             et = etiqueta(texto)
+            et.setWordWrap(True)          # «Fondo de cuerpo (entre cierres)» no ensancha el panel
             g.addWidget(et, fila, col, 1, ancho)
             self.etiquetas_medidas[clave] = et
             if clave == "alto":
@@ -2042,12 +2072,18 @@ class TallerWidget(QWidget):
             self.vista_3d.set_mesh(WireframeMesh3D())
             self.lbl_avisos.setText(self.lbl_avisos.text() + f"<br>(No se pudo armar la vista 3D: {_html(e)})")
 
+    def _con_nombres(self, aviso: str) -> str:
+        """El aviso con «Rieles traseros» en lugar de rack_traseros, como se llama en el panel."""
+        return re.sub(r"\b[a-z0-9]+(?:_[a-z0-9]+)+\b",
+                      lambda m: f"«{self._etiquetas[m[0]]}»" if m[0] in self._etiquetas else m[0], aviso)
+
     def _poner_avisos(self, res: ResultadoTaller) -> None:
         """Los avisos; los que se sabe dónde se arreglan son enlaces."""
         from ...taller.aviso_destino import destino
         self._destinos = [destino(a, res, self.params) for a in res.avisos]
         lineas = []
-        for i, (a, (panel, parametro)) in enumerate(zip(res.avisos, self._destinos)):
+        textos = [self._con_nombres(a) for a in res.avisos]
+        for i, (a, (panel, parametro)) in enumerate(zip(textos, self._destinos)):
             va = panel or parametro in self.editores or parametro == "herrajes_manuales" or parametro in self.MEDIDA_PARAMETRO.values()
             lineas.append(f"⚠ <a href='{i}' style='color:#f0b44c'>{_html(a)}</a>" if va else f"⚠ {_html(a)}")
         self.lbl_avisos.setText("<br>".join(lineas))
