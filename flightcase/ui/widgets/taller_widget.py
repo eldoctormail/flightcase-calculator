@@ -42,33 +42,15 @@ from PySide6.QtWidgets import (
 )
 
 from ...paths import bundled_resource
-from ...taller import configuraciones, estilos
+from ...taller import campos, configuraciones, estilos
 from ...taller.modelo import ENTEROS, CatalogoTaller, ResultadoTaller, calcular, catalogo_actual, fmt, parametros_por_defecto
-from ...taller.scad import escribir_proyecto, leer_proyecto, literal, valor_literal
+from ...taller.scad import escribir_proyecto, leer_proyecto
+from .flujo import Flujo
+from .editor_dato import BaseRuedas, Largos, Numero, Par
 
 
 def _html(texto: Any) -> str:
     return escape(str(texto), quote=False)
-
-
-# Opciones fijas de los parámetros de texto que las tienen
-OPCIONES: Dict[str, List[str]] = {
-    "orientacion": ["vertical", "horizontal", "frontal"],
-    "medida_interior": ["placa", "metal"],
-    "forma": ["caja", "inclinado", "funda", "plegable", "slam", "tabla"],
-    "slam_caras": ["arriba", "frente", "frente_trasera", "arriba_frente"],
-    "tapa_plana": ["slam", "lidmaker"],
-    "puerta_lado": ["izq", "der"],
-    "patin_sentido": ["auto", "ancho", "largo"],
-    "patas_en": ["tapa", "cuerpo"],
-    "sistema": ["angulo", "hibrido"],
-    "acceso_tipo": ["paneles", "cubierta"],
-    "paredes_enteras": ["frente", "laterales"],
-    "paredes_enteras_cuerpo": ["", "frente", "laterales"],
-    "manijas_en": ["auto", "laterales", "frente"],
-    "cierres_laterales": ["auto", "si", "no"],
-}
-# Números que sólo toman valores enteros
 
 
 # Listas que se cargan en una tabla: columnas (título, "texto" o "num", valor si queda un hueco
@@ -91,6 +73,8 @@ TABLAS: Dict[str, List[tuple]] = {
     "formulas": [("Medida o variable", "texto", None), ("Fórmula", "texto", None)],
     "paneles_material": [("Panel o grupo", "panel", None), ("Placa del catálogo", "placa", ""),
                          ("Espesor", "num", 0), ("Material", "texto", "")],
+    "piezas_extra": [("Nombre", "texto", "Pieza"), ("Ancho", "num", None), ("Alto", "num", None), ("Espesor", "num", None),
+                     ("Cantidad", "num", 1), ("Material", "texto", "")],
     "dxf_capas": [("Capa de la app", "capa_dxf", None), ("Nombre en el DXF", "texto", ""), ("Color (1-255)", "num", None)],
     "piezas": [("Pieza", "pieza", None), ("Artículo del catálogo", "pieza_ref", ""), ("Color", "texto", ""),
                ("Sin la pieza", "num", 0)],
@@ -119,7 +103,7 @@ from ...taller.produccion import CAPAS_DE_LA_APP  # noqa: E402
 
 
 def catalogo() -> CatalogoTaller:
-    """El catálogo en uso, con los cambios del usuario (Editar → Catálogo)."""
+    """El catálogo en uso, con los cambios del usuario (Taller → Catálogo)."""
     return catalogo_actual()
 
 
@@ -175,13 +159,6 @@ def secciones_parametros() -> List[Dict[str, Any]]:
     return json.loads(bundled_resource("taller_parametros_info.json").read_text(encoding="utf-8"))
 
 
-class _Numero(QDoubleSpinBox):
-    """Número sin ceros de más (600 en lugar de 600.00)."""
-
-    def textFromValue(self, valor: float) -> str:  # noqa: N802 (nombre de Qt)
-        return f"{valor:.{self.decimals()}f}".rstrip("0").rstrip(".") if self.decimals() else f"{valor:.0f}"
-
-
 def _settings():
     from PySide6.QtCore import QSettings
     return QSettings("FlightcaseCalculator", "FlightcaseCalculator")
@@ -197,17 +174,31 @@ def _ayuda(texto: str) -> str:
 
 
 class _Editor:
-    """Un control de edición por parámetro, según el tipo de su valor por defecto."""
+    """Un control de edición por parámetro, según el tipo de su valor por defecto (ver taller/campos.py).
+    `fila` es lo que va en el panel: el control, y en su lugar la medida del catálogo cuando la pone un
+    artículo elegido."""
 
-    def __init__(self, nombre: str, defecto: Any, al_cambiar) -> None:
+    def __init__(self, nombre: str, defecto: Any, al_cambiar, al_articulo=None) -> None:
         self.nombre, self.defecto = nombre, defecto
-        if isinstance(defecto, bool):
+        self.valores: List[Any] = []           # opciones con nombre: el valor de cada renglón de la lista
+        if nombre in campos.OPCIONES:
+            w = QComboBox()
+            w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            w.setMinimumContentsLength(14)
+            for valor, texto in campos.OPCIONES[nombre].items():
+                self.valores.append(valor)
+                w.addItem(texto)
+            self._propias = len(self.valores)
+            w.currentIndexChanged.connect(al_cambiar)
+        elif isinstance(defecto, bool):
             w = QCheckBox()
             w.toggled.connect(al_cambiar)
         elif isinstance(defecto, (int, float)):
-            w = _Numero()
-            w.setRange(-100000, 100000)
+            w = Numero()
+            w.setRange(*campos.limites(nombre))
             w.setDecimals(0 if nombre in ENTEROS else 2)
+            w.setSingleStep(0.05 if nombre == "manija_pos" else 1)
+            w.setSuffix(f" {campos.unidad(nombre)}" if campos.unidad(nombre) else "")
             w.setKeyboardTracking(False)
             w.valueChanged.connect(al_cambiar)
         elif isinstance(defecto, str) and nombre in REF_CATEGORIAS:
@@ -218,62 +209,102 @@ class _Editor:
             w.lineEdit().setPlaceholderText("sin elegir (usa las medidas)")
             w.currentTextChanged.connect(al_cambiar)
             w.activated.connect(lambda *_: w.lineEdit().setCursorPosition(0))
-        elif isinstance(defecto, str) and nombre in OPCIONES:
-            w = QComboBox()
-            w.setEditable(True)
-            w.addItems(OPCIONES[nombre])
-            w.currentTextChanged.connect(al_cambiar)
-        else:   # textos libres y listas (se escriben como en OpenSCAD)
+        elif nombre in campos.PARES:
+            w = Par(campos.PARES[nombre])
+            w.valueChanged.connect(al_cambiar)
+        elif nombre == "base_ruedas":
+            w = BaseRuedas()
+            w.valueChanged.connect(al_cambiar)
+        elif isinstance(defecto, list):
+            w = Largos()
+            w.editingFinished.connect(al_cambiar)
+        else:
             w = QLineEdit()
-            if isinstance(defecto, list):
-                w.setPlaceholderText("[]  (lista como en OpenSCAD)")
             w.editingFinished.connect(al_cambiar)
         self.widget = w
+        self.fila = QWidget()
+        lay = QHBoxLayout(self.fila)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(w, 1)
+        self.lbl_catalogo = QLabel()
+        self.lbl_catalogo.setObjectName("segunCatalogo")
+        self.lbl_catalogo.setVisible(False)
+        if al_articulo is not None:
+            self.lbl_catalogo.linkActivated.connect(al_articulo)
+        lay.addWidget(self.lbl_catalogo, 1)
+
+    def segun_catalogo(self, valor: Any = None, ref: str = "") -> None:
+        """Muestra la medida que pone el artículo `ref` en lugar del control. Sin `ref`, vuelve el control.
+        El valor escrito a mano no se toca: se usa de nuevo si el artículo se saca."""
+        if ref:
+            texto = " × ".join(fmt(v) for v in valor) if isinstance(valor, (list, tuple)) else \
+                fmt(round(valor, 2)) if isinstance(valor, (int, float)) else str(valor)
+            u = campos.unidad(self.nombre) if not isinstance(valor, str) else ""
+            self.lbl_catalogo.setText(f"{_html(texto)}{' ' + u if u else ''}, "
+                                      f"<a href='{escape(ref)}' style='color:#7fb0ff'>según catálogo</a>")
+            self.lbl_catalogo.setToolTip(_ayuda(f"Es la medida de {_html(etiqueta_ref(ref))}. Para cambiarla, elegí otro "
+                                                "artículo o corregilo en Taller → Catálogo."))
+        self.lbl_catalogo.setVisible(bool(ref))
+        self.widget.setVisible(not ref)
 
     def poner(self, valor: Any) -> None:
         w = self.widget
         w.blockSignals(True)
         try:
-            if isinstance(w, QCheckBox):
+            if self.valores:
+                while len(self.valores) > self._propias:       # un valor desconocido de otro case
+                    w.removeItem(len(self.valores) - 1)
+                    self.valores.pop()
+                if valor not in self.valores:
+                    self.valores.append(valor)
+                    w.addItem(f"{valor} (no existe)")
+                w.setCurrentIndex(self.valores.index(valor))
+            elif isinstance(w, QCheckBox):
                 w.setChecked(bool(valor))
             elif isinstance(w, QDoubleSpinBox):
-                w.setValue(float(valor))
-            elif isinstance(w, QComboBox) and self.nombre in REF_CATEGORIAS:
+                valor = float(valor)
+                bajo, alto = campos.limites(self.nombre)     # lo que trae el archivo se respeta, aunque se pase
+                w.setSpecialValueText(campos.ESPECIALES[self.nombre][1]
+                                      if self.nombre in campos.ESPECIALES and valor >= bajo else "")
+                w.setRange(min(bajo, valor), max(alto, valor))
+                w.setValue(valor)
+            elif isinstance(w, QComboBox):
                 i = w.findData(str(valor))
                 if i >= 0:
                     w.setCurrentIndex(i)
                 else:
                     w.setEditText(str(valor))
                 w.lineEdit().setCursorPosition(0)
-            elif isinstance(w, QComboBox):
-                w.setCurrentText(str(valor))
-            else:
-                w.setText(valor if isinstance(valor, str) else literal(valor))
+            elif isinstance(w, (Par, BaseRuedas, Largos)):
+                w.poner(valor)
                 w.setStyleSheet("")
+            else:
+                w.setText(str(valor))
         finally:
             w.blockSignals(False)
 
     def valor(self) -> Any:
         w = self.widget
+        if self.valores:
+            return self.valores[max(w.currentIndex(), 0)]
         if isinstance(w, QCheckBox):
             return w.isChecked()
         if isinstance(w, QDoubleSpinBox):
             v = w.value()
             return int(round(v)) if self.nombre in ENTEROS or (isinstance(self.defecto, int) and v.is_integer()) else v
-        if isinstance(w, QComboBox) and self.nombre in REF_CATEGORIAS:
-            return ref_de_texto(w.currentText())
         if isinstance(w, QComboBox):
-            return w.currentText()
-        texto = w.text()
-        if isinstance(self.defecto, list):
+            return ref_de_texto(w.currentText())
+        if isinstance(w, (Par, BaseRuedas)):
+            return w.valor()
+        if isinstance(w, Largos):
             try:
-                v = valor_literal(texto or "[]")
+                v = w.valor()
                 w.setStyleSheet("")
                 return v
             except ValueError:
-                w.setStyleSheet("background:#ffd6d6")
+                w.setStyleSheet("background:#5a1f28")
                 raise
-        return texto
+        return w.text()
 
 
 def _a_numero(texto: str) -> float:
@@ -427,7 +458,7 @@ class _EditorTabla:
                 self.tabla.setTextElideMode(Qt.ElideLeft)
         self.tabla.cellChanged.connect(lambda *_: self._al_cambiar())
         lay.addWidget(self.tabla)
-        botones = QHBoxLayout()
+        botones = Flujo()
         for texto, slot in (("+ Agregar", self._agregar), ("− Quitar", self._quitar)):
             b = QPushButton(texto)
             b.clicked.connect(slot)
@@ -441,9 +472,8 @@ class _EditorTabla:
             b.setToolTip("Guarda las filas elegidas (o todas) en tu biblioteca de equipos, para usarlas en otros cases")
             b.clicked.connect(lambda: self.guardar_en_biblioteca())
             botones.addWidget(b)
-        botones.addStretch(1)
         lay.addLayout(botones)
-        self.widget = w
+        self.widget = self.fila = w
 
     # ------------------------------------------------------- biblioteca
     def agregar_filas(self, filas: List[List[Any]]) -> None:
@@ -556,7 +586,7 @@ class _EditorTabla:
                         try:
                             celdas.append(_a_numero(texto))
                         except ValueError:
-                            item.setBackground(QColor("#ffd6d6"))
+                            item.setBackground(QColor("#5a1f28"))
                             error = True
                             celdas.append(None)
                     elif tipo in ("ref", "placa", "panel", "cara", "forro_ref", "pieza", "pieza_ref"):
@@ -578,7 +608,7 @@ class _EditorTabla:
                             if item is None:
                                 item = QTableWidgetItem("")
                                 self.tabla.setItem(r, c, item)
-                            item.setBackground(QColor("#ffd6d6"))
+                            item.setBackground(QColor("#5a1f28"))
                         celdas[c] = relleno
                 out.append(celdas)
         finally:
@@ -621,7 +651,8 @@ class TallerWidget(QWidget):
         self._respaldados: set = set()        # cases con copia fechada desde que se abrieron
         self._etiquetas = {p["nombre"]: p.get("etiqueta") or p["nombre"]
                            for sec in secciones_parametros() for p in sec["parametros"]}
-        self._etiquetas.update(int_alto_cuerpo="Alto interior", herrajes_manuales="Herrajes a mano", herrajes_auto="Herrajes automáticos cambiados")
+        self._etiquetas.update(int_alto_cuerpo="Alto interior", herrajes_manuales="Herrajes a mano", herrajes_auto="Herrajes automáticos cambiados",
+                               estilo_app="Estilo")
         self._init_ui()
         self._cargar_en_editores()
         self.recalcular()
@@ -631,13 +662,12 @@ class TallerWidget(QWidget):
     # ------------------------------------------------------------------ UI
     # Grupos de la barra lateral: clave, texto, y qué secciones de parámetros entran
     # (por el comienzo del título). Las que no entran en ninguno van a «Accesorios».
-    AYUDA_MARCA = ("Muestra en las listas de abajo sólo los herrajes de esa marca. No cambia los que ya elegiste. Si la "
+    AYUDA_MARCA = ("Muestra en las listas de herrajes sólo los herrajes de esa marca. No cambia los que ya elegiste. Si la "
                    "marca no tiene artículos de un tipo, esa lista los muestra todos.")
     GRUPOS_LATERAL = (
         ("medidas", "Medidas", ("Fórmulas",)),
         ("armado", "Armado", ("Tipo de case", "Placa", "Sistema de armado", "Corte y compra")),
-        ("herrajes", "Herrajes", ("Esquineros", "Piezas sueltas", "Perfil de cierre", "Manijas", "Cierres", "Encastres",
-                                  "Herrajes del catálogo")),
+        ("herrajes", "Herrajes", ("Esquineros", "Piezas sueltas", "Perfil de cierre", "Manijas", "Cierres", "Encastres")),
         ("ruedas", "Ruedas", ("Ruedas",)),
         ("interior", "Interior", ("Interior", "Bandejas", "Forro")),
         ("accesorios", "Accesorios", ()),
@@ -681,19 +711,28 @@ class TallerWidget(QWidget):
         barra.addWidget(self.btn_deshacer)
         barra.addWidget(self.btn_rehacer)
         barra.addSpacing(12)
-        for texto, slot in (("Mis cases…", self.proyectos_pedidos.emit),
-                            ("Nuevo…", lambda: (self.pantalla_inicio or self.nuevo)()), ("Asistente…", lambda: self.asistente()),
-                            ("Catálogo…", lambda: self.editar_catalogo()),
-                            ("Abrir .scad…", self.abrir),
-                            ("Guardar .scad…", self.guardar), ("Planos PDF…", lambda: self.exportar_planos()),
-                            ("Exportar STEP…", self.exportar_step),
-                            ("Exportar paquete…", self.exportar)):
+        for texto, ayuda, slot in (
+                ("Mis cases…", "Tus cases guardados, con miniatura y medidas", self.proyectos_pedidos.emit),
+                ("Nuevo…", "Empezar un case: por estilo, con una plantilla o con el asistente",
+                 lambda: (self.pantalla_inicio or self.nuevo)()),
+                ("Guardar", "Guardar el case (Ctrl+S)", lambda: self.guardar(self.ruta))):
             b = QPushButton(texto)
+            b.setToolTip(ayuda)
             b.clicked.connect(slot)
-            if texto == "Exportar paquete…":       # la acción principal, resaltada
-                b.setObjectName("principal")
-                b.setIcon(icono(DIBUJOS["exportar"], "#ffffff"))
             barra.addWidget(b)
+        self.btn_exportar = QPushButton("Exportar ▾")
+        self.btn_exportar.setObjectName("principal")       # la acción principal, resaltada
+        self.btn_exportar.setIcon(icono(DIBUJOS["exportar"], "#ffffff"))
+        menu = QMenu(self.btn_exportar)
+        for texto, slot in (("Paquete del taller: planos, DXF, listas e instructivo…", lambda: self.exportar()),
+                            ("Planos (PDF)…", lambda: self.exportar_planos()),
+                            ("Hoja del case (PDF)…", lambda: self.exportar_hoja()),
+                            ("Plantillas en tamaño real (PDF)…", lambda: self.exportar_plantillas()),
+                            ("Modelo 3D (STEP)…", lambda: self.exportar_step()),
+                            ("Imagen de la vista 3D (PNG)…", lambda: self.guardar_imagen_3d())):
+            menu.addAction(texto, slot)
+        self.btn_exportar.setMenu(menu)
+        barra.addWidget(self.btn_exportar)
         raiz.addWidget(cabecera)
 
         cuerpo = QHBoxLayout()
@@ -719,7 +758,8 @@ class TallerWidget(QWidget):
             b.setIconSize(QSize(22, 22))
             b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             b.setCheckable(marcable)
-            b.setFixedWidth(66)
+            b.setMinimumWidth(66)
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             return b
         for clave, texto, _ in self.GRUPOS_LATERAL:
             b = boton_lateral(clave, texto)
@@ -743,13 +783,22 @@ class TallerWidget(QWidget):
         # ---- panel izquierdo: una página por grupo, con sus secciones una abajo de otra
         self.panel_izq = QFrame()
         self.panel_izq.setObjectName("panelIzq")
-        self.panel_izq.setMinimumWidth(300)
+        self.panel_izq.setMinimumWidth(330)
         pl = QVBoxLayout(self.panel_izq)
         pl.setContentsMargins(0, 0, 0, 0)
         pl.setSpacing(0)
         self.lbl_grupo = QLabel()
         self.lbl_grupo.setObjectName("tituloPanel")
         pl.addWidget(self.lbl_grupo)
+        from .buscador import BuscadorDatos
+        self.buscador = BuscadorDatos(self._datos_para_buscar)
+        self.buscador.elegido.connect(self.ir_al_dato)
+        caja_buscar = QWidget()
+        caja_buscar.setObjectName("cajaEstilo")
+        lb = QHBoxLayout(caja_buscar)
+        lb.setContentsMargins(10, 4, 10, 2)
+        lb.addWidget(self.buscador)
+        pl.addWidget(caja_buscar)
         if True:   # estilo de case: arriba del panel, a mano en todos los grupos (menos en Vista)
             self.caja_estilo = caja_estilo = QFrame()
             caja_estilo.setObjectName("cajaEstilo")
@@ -787,6 +836,10 @@ class TallerWidget(QWidget):
         self._cargar_estilos()
 
         paginas: Dict[str, QVBoxLayout] = {}
+        self._filas_datos: Dict[str, tuple] = {}         # parámetro -> (formulario, sus renglones)
+        self._secciones: List[tuple] = []                # (título, renglones de arriba y formulario, parámetros)
+        self._ayudas: Dict[str, tuple] = {}              # parámetro -> (sección, ayuda), para el buscador
+        self._revelados: set = set()                     # datos que no se usan, mostrados igual (por el buscador…)
         self._paginas: Dict[str, int] = {}
         self._secciones_guardables = configuraciones.secciones()
         self.botones_config: Dict[str, QToolButton] = {}
@@ -807,8 +860,9 @@ class TallerWidget(QWidget):
             titulo = "Medidas" if n_sec == 0 else sec["seccion"]
             grupo = self._grupo_de(n_sec, titulo)
             self.secciones_de_grupo[grupo].append(titulo)
+            cabeza = None
             if n_sec:                 # la de medidas ya lleva el título de la página
-                cab = QLabel(titulo.replace(" FR Sistemas", ""))    # ya hay artículos de otras marcas
+                cab = QLabel(titulo)
                 cab.setObjectName("tituloSeccion")
                 cab.setWordWrap(True)
                 if titulo in self._secciones_guardables:
@@ -818,9 +872,10 @@ class TallerWidget(QWidget):
                     fc.setSpacing(4)
                     fc.addWidget(cab, 1)
                     fc.addWidget(self._boton_configuraciones(titulo), 0, Qt.AlignBottom)
-                    paginas[grupo].addWidget(fila_cab)
+                    cabeza = fila_cab
                 else:
-                    paginas[grupo].addWidget(cab)
+                    cabeza = cab
+                paginas[grupo].addWidget(cabeza)
             caja = QWidget()
             form = QFormLayout(caja)
             form.setContentsMargins(0, 0, 0, 6)
@@ -842,6 +897,7 @@ class TallerWidget(QWidget):
                     ed.widget.setToolTip(_ayuda(_con_codigo(p["ayuda"], nombre)))
                     form.addRow(etiqueta)
                     form.addRow(ed.widget)
+                    self._filas_datos[nombre] = (form, [etiqueta, ed.widget])
                     if nombre == "formulas":      # lo que dio cada fórmula, debajo de la tabla
                         self.lbl_formulas = QLabel()
                         self.lbl_formulas.setObjectName("notaMedidas")
@@ -849,15 +905,32 @@ class TallerWidget(QWidget):
                         self.lbl_formulas.setTextFormat(Qt.RichText)
                         form.addRow(self.lbl_formulas)
                 else:
-                    ed = _Editor(nombre, self.defectos[nombre], self._programar)
-                    ed.widget.setToolTip(_ayuda(_con_codigo(p["ayuda"], nombre)))
-                    form.addRow(etiqueta, ed.widget)
+                    ed = _Editor(nombre, self.defectos[nombre], self._programar, self.ir_al_articulo)
+                    aclara = campos.ACLARACIONES.get(nombre)
+                    ed.widget.setToolTip(_ayuda(_con_codigo(p["ayuda"] + (f"\n{aclara}" if aclara else ""), nombre)))
+                    form.addRow(etiqueta, ed.fila)
+                    self._filas_datos[nombre] = (form, [ed.fila])
                 self.editores[nombre] = ed
+                self._ayudas[nombre] = (titulo, p["ayuda"])
             paginas[grupo].addWidget(caja)
+            if n_sec:
+                propios = [p["nombre"] for p in sec["parametros"] if p["nombre"] in self._filas_datos]
+                self._secciones.append((grupo, [cabeza, caja], propios))
         self.panel_vista = PanelVista()
         paginas["vista"].setContentsMargins(0, 0, 0, 0)
         paginas["vista"].addWidget(self.panel_vista)
+        self.botones_ver_todo: Dict[str, QPushButton] = {}
         for clave, lay in paginas.items():
+            if any(g == clave for g, _, _ in self._secciones):
+                b = QPushButton()
+                b.setObjectName("verTodo")
+                b.setCheckable(True)
+                b.setToolTip("Los datos que en este case no cambian nada (por ejemplo, la cazoleta en un case sin ruedas) "
+                             "quedan escondidos. Con este botón se ven todos.")
+                b.clicked.connect(self.ver_todo)
+                lay.addSpacing(8)
+                lay.addWidget(b)
+                self.botones_ver_todo[clave] = b
             lay.addStretch(1)
             if not self.secciones_de_grupo[clave] and clave not in ("vista",):
                 self.botones_lateral[clave].setVisible(False)
@@ -916,6 +989,8 @@ class TallerWidget(QWidget):
             cl.addWidget(t)
             cl.addWidget(v)
             self.datos[clave] = v
+            if clave == "medida":
+                self.lbl_orden_medida = t
             bd.addWidget(caja)
         bd.addStretch(1)
         self.lbl_oculto = QLabel()
@@ -944,7 +1019,7 @@ class TallerWidget(QWidget):
         self.vista_placas.btn_tanda.clicked.connect(self.abrir_tanda)
         self.tabs.addTab(self.vista_placas, "Placas")
         self.tabs.addTab(self.tabla_perfiles, "Perfiles")
-        self.tabs.addTab(self.tabla_herrajes, "Herrajes")
+        self.tabs.addTab(self.tabla_herrajes, "Lista de herrajes")
         pagina_int = QWidget()
         li = QVBoxLayout(pagina_int)
         li.setContentsMargins(0, 0, 0, 0)
@@ -953,7 +1028,7 @@ class TallerWidget(QWidget):
         li.addWidget(self.lbl_interior)
         self.tabla_interior = self._tabla(["Tipo", "Nombre", "Medidas", "Posición", "Nota"])
         li.addWidget(self.tabla_interior, 1)
-        self.tabs.addTab(pagina_int, "Interior")
+        self.tabs.addTab(pagina_int, "Lista del interior")
         pagina_peso = QWidget()
         lp = QVBoxLayout(pagina_peso)
         lp.setContentsMargins(0, 0, 0, 0)
@@ -984,6 +1059,10 @@ class TallerWidget(QWidget):
         self.panel_vista.chk_piso.toggled.connect(self.vista_3d.set_mostrar_piso)
         self.panel_vista.chk_cubo.toggled.connect(lambda si: (setattr(self.vista_3d, "mostrar_cubo", si),
                                                               self.vista_3d.update()))
+        try:
+            self._viendo_todo = _settings().value("taller/ver_todo", False, type=bool)
+        except Exception:  # noqa: BLE001
+            self._viendo_todo = False
         self.mostrar_grupo("medidas")
 
     def mostrar_grupo(self, clave: str) -> None:
@@ -995,6 +1074,63 @@ class TallerWidget(QWidget):
         self.caja_estilo.setVisible(clave != "vista")
         if not self.btn_panel.isChecked():
             self.btn_panel.setChecked(True)
+
+    # ------------------------------------------------ qué datos se muestran
+    @property
+    def viendo_todo(self) -> bool:
+        return getattr(self, "_viendo_todo", False)
+
+    def ver_todo(self, si: bool) -> None:
+        """Muestra también los datos que este case no usa (se recuerda para la próxima vez)."""
+        self._viendo_todo = bool(si)
+        if not si:
+            self._revelados.clear()
+        try:
+            _settings().setValue("taller/ver_todo", self._viendo_todo)
+        except Exception:  # noqa: BLE001
+            pass
+        self._acomodar_datos()
+
+    def _acomodar_datos(self) -> None:
+        """Esconde los datos que este case no usa y, en los que pone un artículo del catálogo, muestra la
+        medida del artículo en lugar del campo."""
+        por_formula = getattr(self, "_por_formula", {})
+        no_usa = {n for n in self._filas_datos if not campos.se_usa(n, self.params) and n not in por_formula}
+        a_la_vista = set(self._filas_datos) if self.viendo_todo else set(self._filas_datos) - (no_usa - self._revelados)
+        for nombre, (form, renglones) in self._filas_datos.items():
+            si = nombre in a_la_vista
+            for w in renglones:
+                if form.isRowVisible(w) != si:
+                    form.setRowVisible(w, si)
+        for _, widgets, propios in self._secciones:
+            for w in widgets:
+                w.setVisible(any(n in a_la_vista for n in propios))
+        for clave, b in self.botones_ver_todo.items():
+            n = sum(p in no_usa for g, _, propios in self._secciones if g == clave for p in propios)
+            b.setVisible(bool(n))
+            b.setChecked(self.viendo_todo)
+            datos = "el dato que no se usa" if n == 1 else f"los {n} datos que no se usan"
+            b.setText(("Ocultar " if self.viendo_todo else "Ver ") + datos)
+        fijos = campos.segun_catalogo(self.params, catalogo())
+        for nombre, ed in self.editores.items():
+            if isinstance(ed, _Editor) and nombre in self._filas_datos:
+                valor, ref = fijos.get(nombre, (None, "")) if nombre not in por_formula else (None, "")
+                ed.segun_catalogo(valor, ref)
+
+    def _datos_para_buscar(self) -> List[tuple]:
+        """(nombre, etiqueta, dónde está, ayuda) de todo lo que se puede cambiar."""
+        nombres = campos.nombres_medidas(str(self.params.get("orientacion")))
+        filas = [(self.MEDIDA_PARAMETRO[c], nombres[c], "Medidas", "medida tamaño interior exterior")
+                 for c in ("ancho", "largo", "cuerpo", "tapa")]
+        return filas + [(n, self._etiquetas.get(n, n), s, a + " " + " ".join(campos.OPCIONES.get(n, {}).values()))
+                        for n, (s, a) in self._ayudas.items()]
+
+    def ir_al_articulo(self, ref: str) -> None:
+        """Clic en «según catálogo»: va a la lista donde se eligió ese artículo."""
+        for nombre, ed in self.editores.items():
+            if nombre in REF_CATEGORIAS and self.params.get(nombre) == ref:
+                self.ir_al_dato(nombre)
+                return
 
     def grupo_actual(self) -> str:
         i = self.toolbox.currentIndex()
@@ -1071,14 +1207,17 @@ class TallerWidget(QWidget):
         self._leer_editores()
         try:
             self.params = estilos.aplicar(self.params, e, self.defectos, con_medidas)
+            self.params["estilo_app"] = e.id
         except Exception as ex:   # base automática con medidas que el modelo no admite
             self.lbl_avisos.setText(f"No se pudo aplicar el estilo «{e.nombre}»: {ex}")
             return
-        i = self.cmb_estilo.findData(id_estilo)
-        if i >= 0:
-            self.cmb_estilo.setCurrentIndex(i)
         self._cargar_en_editores()
         self.recalcular()
+
+    def _estilo_del_case(self) -> None:
+        """La lista de estilos muestra el que tiene puesto el case (se guarda con él)."""
+        i = self.cmb_estilo.findData(self.params.get("estilo_app") or "")
+        self.cmb_estilo.setCurrentIndex(max(i, 0))
         self._mostrar_estilo()
 
     def guardar_estilo(self, nombre: Optional[str] = None) -> Optional[str]:
@@ -1095,7 +1234,9 @@ class TallerWidget(QWidget):
             return None
         self._leer_editores()
         e = estilos.guardar_propio(nombre, self.params, self.defectos)
+        self.params["estilo_app"] = e.id
         self._cargar_estilos(e.id)
+        self._registrar_cambio()
         return e.id
 
     def borrar_estilo(self, confirmar: bool = True) -> None:
@@ -1106,6 +1247,8 @@ class TallerWidget(QWidget):
             return
         estilos.borrar_propio(e.id)
         self._cargar_estilos()
+        if self.params.pop("estilo_app", None):
+            self._registrar_cambio()
 
     # ------------------------------------------------ configuraciones por sección
     def _boton_configuraciones(self, seccion: str) -> QToolButton:
@@ -1245,12 +1388,21 @@ class TallerWidget(QWidget):
         self.cmb_medicion.currentIndexChanged.connect(lambda *_: self._medicion_cambiada())
         g.addWidget(self.cmb_medicion, 2, 0, 1, 2)
 
-        subtitulo("Dimensiones", 3)
+        self.etiqueta_metal = etiqueta("Medir el interior")
+        self.etiqueta_metal.setToolTip(_ayuda(_con_codigo(ayudas.get("medida_interior", ""), "medida_interior")))
+        g.addWidget(self.etiqueta_metal, 3, 0, 1, 2)
+        ed = _Editor("medida_interior", self.defectos["medida_interior"], self._programar)
+        ed.widget.setToolTip(self.etiqueta_metal.toolTip())
+        self.editores["medida_interior"] = ed
+        self._ayudas["medida_interior"] = ("Medidas", ayudas.get("medida_interior", ""))
+        g.addWidget(ed.fila, 4, 0, 1, 2)
+
+        subtitulo("Dimensiones", 5)
         self.medidas: Dict[str, QDoubleSpinBox] = {}
         self.etiquetas_medidas: Dict[str, QLabel] = {}
-        lugar = {"ancho": (4, 0, 1), "largo": (4, 1, 1), "alto": (6, 0, 2), "cuerpo": (8, 0, 1), "tapa": (8, 1, 1)}
+        lugar = {"ancho": (6, 0, 1), "largo": (6, 1, 1), "alto": (8, 0, 2), "cuerpo": (10, 0, 1), "tapa": (10, 1, 1)}
         for clave, texto in self.MEDIDAS:
-            sp = _Numero()
+            sp = Numero()
             sp.setRange(0, 10000)
             sp.setDecimals(1)
             sp.setKeyboardTracking(False)
@@ -1282,16 +1434,16 @@ class TallerWidget(QWidget):
         self.lbl_medidas_nota = QLabel()
         self.lbl_medidas_nota.setObjectName("notaMedidas")
         self.lbl_medidas_nota.setWordWrap(True)
-        g.addWidget(self.lbl_medidas_nota, 10, 0, 1, 2)
+        g.addWidget(self.lbl_medidas_nota, 12, 0, 1, 2)
         form.addRow(caja)
 
         # los parámetros del .scad (siempre interiores) quedan como editores ocultos
         for nombre in ("int_ancho", "int_prof", "int_alto_cuerpo", "int_alto_tapa"):
             ed = _Editor(nombre, self.defectos[nombre], self._programar)
             ed.widget.setToolTip(_ayuda(_con_codigo(ayudas.get(nombre, ""), nombre)))
-            ed.widget.setVisible(False)
             self.editores[nombre] = ed
-            form.addRow(ed.widget)
+            form.addRow(ed.fila)
+            form.setRowVisible(ed.fila, False)
         self.medidas["ancho"].setToolTip(_ayuda(_con_codigo(ayudas.get("int_ancho", ""), "int_ancho")))
         self.medidas["largo"].setToolTip(_ayuda(_con_codigo(ayudas.get("int_prof", ""), "int_prof")))
         self.medidas["alto"].setToolTip(_ayuda("Alto total: el cuerpo más la tapa (y la segunda tapa si la hay). "
@@ -1328,8 +1480,14 @@ class TallerWidget(QWidget):
 
     def _etiquetas_medicion(self) -> None:
         tapas = int(self.params.get("tapas", 1)) == 2
-        self.etiquetas_medidas["cuerpo"].setText("Alto de cuerpo" + (" (entre cierres)" if tapas else ""))
-        self.etiquetas_medidas["tapa"].setText("Alto de tapa" + (" 1" if tapas else ""))
+        for clave, texto in campos.nombres_medidas(str(self.params.get("orientacion"))).items():
+            extra = {"cuerpo": " (entre cierres)", "tapa": " 1"}.get(clave, "") if tapas else ""
+            self.etiquetas_medidas[clave].setText(texto + extra)
+
+    def _orden_medidas(self) -> str:
+        """En qué orden van las tres medidas: «ancho × largo × alto»."""
+        n = campos.nombres_medidas(str(self.params.get("orientacion")))
+        return " × ".join(n[c].lower() for c in ("ancho", "largo", "alto"))
 
     def _poner_icono_candado(self) -> None:
         from .barra_3d import _icono
@@ -1542,10 +1700,10 @@ class TallerWidget(QWidget):
         if self.medicion == "exterior":
             p = self.params
             alto = float(p["int_alto_cuerpo"]) + self._alto_tapas()
-            nota = (f"Por dentro: {fmt(p['int_ancho'])} × {fmt(p['int_prof'])} × {fmt(alto)} mm "
+            nota = (f"Por dentro ({self._orden_medidas()}): {fmt(p['int_ancho'])} × {fmt(p['int_prof'])} × {fmt(alto)} mm "
                     f"(cuerpo {fmt(p['int_alto_cuerpo'])} + tapa {fmt(p['int_alto_tapa'])}).")
         else:
-            nota = (f"Por fuera: {fmt(v['ext_ancho'])} × {fmt(v['ext_prof'])} × {fmt(v['ext_alto'])} mm, "
+            nota = (f"Por fuera ({self._orden_medidas()}): {fmt(v['ext_ancho'])} × {fmt(v['ext_prof'])} × {fmt(v['ext_alto'])} mm, "
                     "sin ruedas.")
         self.lbl_medidas_nota.setText(nota)
 
@@ -1568,6 +1726,7 @@ class TallerWidget(QWidget):
     def _cargar_en_editores(self) -> None:
         for nombre, ed in self.editores.items():
             ed.poner(self.params.get(nombre, self.defectos[nombre]))
+        self._estilo_del_case()
 
     def _programar(self, *_args) -> None:
         self._timer.start()
@@ -1590,17 +1749,15 @@ class TallerWidget(QWidget):
         """Pone otro case en la ventana. Si trae un dato que no se puede cargar, da el error y
         deja el case que estaba, con su archivo, su historial y sus cambios sin guardar."""
         antes = (self.params, self.ruta, list(self._deshacer), list(self._rehacer), self._foto_actual,
-                 getattr(self, "_foto_guardada", None), set(self._respaldados), self.cmb_estilo.currentIndex())
+                 getattr(self, "_foto_guardada", None), set(self._respaldados))
         try:
             self._poner_params(params, ruta)
         except Exception:
-            viejos, ruta_vieja, deshacer, rehacer, actual, guardada, respaldados, estilo = antes
+            viejos, ruta_vieja, deshacer, rehacer, actual, guardada, respaldados = antes
             self._poner_params(viejos, ruta_vieja)
             self.params["_carpeta"] = viejos.get("_carpeta", "")
             self._deshacer[:], self._rehacer[:] = deshacer, rehacer
             self._foto_actual, self._foto_guardada, self._respaldados = actual, guardada, respaldados
-            self.cmb_estilo.setCurrentIndex(estilo)
-            self._mostrar_estilo()
             self._avisar_historial()
             raise
 
@@ -1611,8 +1768,7 @@ class TallerWidget(QWidget):
         self.ruta = ruta
         self.lbl_archivo.setText(os.path.basename(ruta) if ruta else "Proyecto nuevo")
         self.ruta_cambiada.emit(ruta or "")
-        self.cmb_estilo.setCurrentIndex(0)
-        self._mostrar_estilo()
+        self._revelados.clear()
         self._cargar_en_editores()
         self._deshacer.clear()               # otro proyecto: el historial empieza de cero
         self._rehacer.clear()
@@ -1716,7 +1872,18 @@ class TallerWidget(QWidget):
             self._foto_actual = self._foto()
         self._mostrar(res)
         self._mostrar_exterior()
+        self.vista_3d.nombre_largo = "Largo" if self.params.get("orientacion") == "vertical" else "Fondo"
+        self._acomodar_datos()
+        self._sugerir_base(res)
         self.resultado_cambiado.emit(res)
+
+    def _sugerir_base(self, res: ResultadoTaller) -> None:
+        ed = self.editores.get("base_ruedas")
+        if ed is not None:
+            try:
+                ed.widget.sugerir(estilos.base_ruedas_auto(self.params))
+            except Exception:  # noqa: BLE001  (formas sin base: queda la medida de partida)
+                pass
 
     # campo de Medidas -> parámetro que mueve (el alto total mueve el cuerpo)
     MEDIDA_PARAMETRO = {"ancho": "int_ancho", "largo": "int_prof", "alto": "int_alto_cuerpo",
@@ -1765,7 +1932,7 @@ class TallerWidget(QWidget):
             f"<b>Exterior:</b> {fmt(v['ext_ancho'])} × {fmt(v['ext_prof'])} × {fmt(v['ext_alto'])} mm"
             + (f" &nbsp;·&nbsp; <b>Interior de metal a metal</b> (+{fmt(mi['suma']['int_ancho'])} mm de placa a placa)"
                if (mi := v.get("medida_interior")) else "")
-            + f" &nbsp;·&nbsp; <b>Sistema:</b> {res.info['sistema'][0]}"
+            + f" &nbsp;·&nbsp; <b>Sistema:</b> {campos.etiqueta_opcion('sistema', res.info['sistema'][0]) or res.info['sistema'][0]}"
             f" &nbsp;·&nbsp; <b>Placa:</b> {v['placa_material']}"
             + (f" (+ {len(otros)} paneles en otra placa)" if (otros := v.get("materiales_paneles") or {}) else "") +
             f" &nbsp;·&nbsp; {n_paneles} paneles, {sum(p.cantidad for p in res.perfiles)} tramos de perfil"
@@ -1897,28 +2064,35 @@ class TallerWidget(QWidget):
         if panel:
             self.tabs.setCurrentIndex(0)
             self.elegir_pieza(panel)
-        medida = next((c for c, p in self.MEDIDA_PARAMETRO.items() if p == parametro and c in ("ancho", "largo", "cuerpo", "tapa")), None)
-        if medida:
-            self.mostrar_grupo("medidas")
-            self.medidas[medida].setFocus()
-        elif parametro in self.editores:
-            self.ir_al_dato(parametro)
+        self.ir_al_dato(parametro or "")
 
     def ir_al_dato(self, parametro: str) -> None:
         """Abre el grupo de la barra lateral donde está ese dato y lo deja a la vista, con el cursor."""
-        w = self.editores[parametro].widget
+        medida = next((c for c, p in self.MEDIDA_PARAMETRO.items() if p == parametro and c != "alto"), None)
+        if medida:                               # en Medidas se ve el campo de la medida, no el del .scad
+            self.mostrar_grupo("medidas")
+            self.medidas[medida].setFocus()
+            self.medidas[medida].selectAll()
+            return
+        if parametro not in self.editores:
+            return
+        if parametro in self._filas_datos and not self.viendo_todo and not campos.se_usa(parametro, self.params):
+            self._revelados.add(parametro)
+            self._acomodar_datos()
+        w = self.editores[parametro].fila
         for clave, n in self._paginas.items():
             scroll = self.toolbox.widget(n)
             if scroll.isAncestorOf(w):
                 self.mostrar_grupo(clave)
                 QApplication.processEvents()        # la página recién mostrada todavía no tiene su tamaño
                 scroll.ensureWidgetVisible(w, 20, 80)
-                w.setFocus(Qt.FocusReason.OtherFocusReason)
+                self.editores[parametro].widget.setFocus(Qt.FocusReason.OtherFocusReason)
                 return
 
     def _mostrar_datos(self, res: ResultadoTaller) -> None:
         """Barra de datos debajo de la vista 3D: medida, piezas, peso y avisos."""
         v = res.valores
+        self.lbl_orden_medida.setText(f"Medida exterior ({self._orden_medidas()})")
         self.datos["medida"].setText(f"{fmt(v['ext_ancho'])} × {fmt(v['ext_prof'])} × {fmt(v['ext_alto'])} mm")
         self.datos["paneles"].setText(str(len(res.paneles)))
         self.datos["perfiles"].setText(f"{sum(p.cantidad for p in res.perfiles)} tramos")
@@ -1975,6 +2149,8 @@ class TallerWidget(QWidget):
     def _selector_marca(self) -> QComboBox:
         self.cmb_marca = QComboBox()
         self.cmb_marca.setToolTip(_ayuda(self.AYUDA_MARCA))
+        self.cmb_marca.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_marca.setMinimumContentsLength(14)
         self._llenar_marcas()
         self.cmb_marca.currentIndexChanged.connect(lambda *_: self._llenar_refs())
         return self.cmb_marca
@@ -2024,7 +2200,7 @@ class TallerWidget(QWidget):
         return not self._leer_editores()
 
     def confirmar_cambios(self, titulo: str, antes_de: str) -> bool:
-        """Si hay cambios sin guardar pregunta Guardar/Descartar/Cancelar. False = canceló."""
+        """Si hay cambios sin guardar pregunta Guardar/No guardar/Cancelar. False = canceló."""
         rojo = self.hay_dato_en_rojo()
         if not self.hay_cambios() and not rojo:
             return True
@@ -2232,11 +2408,13 @@ class TallerWidget(QWidget):
                                 + (self._error_calculo or "Todavía no hay un case calculado."))
             return False
         if para_cortar:
-            from ...taller.control import calados_fuera
+            from ...taller.control import NO_CORTAR, calados_fuera
             fuera = calados_fuera(self.resultado)
-            if fuera:
-                donde = "\n".join(dict.fromkeys(f"• {f.nombre}: {f.tipo}, {fmt(round(f.sale, 1))} mm afuera" for f in fuera))
-                r = QMessageBox.warning(self, titulo, f"Hay calados que se salen de la placa:\n{donde}\n\n¿Exportar igual?",
+            mal = [f"• {a.removeprefix(NO_CORTAR)}" for a in self.resultado.avisos if a.startswith(NO_CORTAR)] if not fuera else []
+            if fuera or mal:
+                donde = "\n".join(mal or dict.fromkeys(f"• {f.nombre}: {f.tipo}, {fmt(round(f.sale, 1))} mm afuera" for f in fuera))
+                que = "Hay calados que se salen de la placa" if fuera else "Este case no se puede cortar así"
+                r = QMessageBox.warning(self, titulo, f"{que}:\n{donde}\n\n¿Exportar igual?",
                                         QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
                 return r == QMessageBox.Yes
         return True

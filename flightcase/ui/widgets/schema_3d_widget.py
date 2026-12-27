@@ -37,6 +37,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from OpenGL import GL, GLU
 
 from ...taller.malla import DimensionCallout3D, Point3D, PolygonFace3D, WireframeMesh3D
+from ..letra import letra
 from ..theme import COLORS, FONDO_3D, REALISTA, REALISTA_METAL
 
 
@@ -80,6 +81,7 @@ class Schema3DCanvas(QOpenGLWidget):
         self.mostrar_piso: bool = True        # grilla del piso
         self.realista: bool = True            # colores de case real (placa negra, aluminio)
         self.colores_placa: dict = {}         # color de la placa del proyecto: base, lid, wall
+        self.nombre_largo = "Largo"          # el eje Y: «Fondo» en un case parado o acostado
         self.mostrar_cubo: bool = True        # cubo de vistas arriba a la derecha
         self._fondo_captura: Optional[QColor] = None   # al sacar una foto: fondo liso, sin grilla ni ayudas
         self._cubo_caras: List[Tuple[QPolygonF, str]] = []
@@ -501,7 +503,7 @@ class Schema3DCanvas(QOpenGLWidget):
             painter.drawLine(scr[0], scr[1])
             texto = self.texto_medida(*self.medicion)
             mid = QPointF((scr[0].x() + scr[1].x()) / 2, (scr[0].y() + scr[1].y()) / 2)
-            f = QFont("Segoe UI", 10, QFont.Weight.Bold)
+            f = letra(13, True)
             painter.setFont(f)
             r = QFontMetrics(f).boundingRect(texto)
             caja = QRectF(mid.x() - r.width() / 2 - 7, mid.y() - r.height() - 12, r.width() + 14, r.height() + 6)
@@ -818,7 +820,7 @@ class Schema3DCanvas(QOpenGLWidget):
         if not self.mesh:
             painter = QPainter(self)
             painter.setPen(QColor("#7a7a90"))
-            painter.setFont(QFont("Segoe UI", 11))
+            painter.setFont(letra(15))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "No hay geometría de flightcase para mostrar")
             painter.end()
             return
@@ -1191,7 +1193,7 @@ class Schema3DCanvas(QOpenGLWidget):
 
         # Text Label Badge
         mid_s = QPointF((p1_off_s.x() + p2_off_s.x()) / 2.0, (p1_off_s.y() + p2_off_s.y()) / 2.0)
-        font = QFont("Segoe UI", 10, QFont.Weight.Bold)
+        font = letra(13, True)
         painter.setFont(font)
         fm = QFontMetrics(font)
         dim_text = dim.label
@@ -1242,7 +1244,7 @@ class Schema3DCanvas(QOpenGLWidget):
 
     def _draw_axis_triad(self, painter: QPainter) -> None:
         """Draws rotating 3D coordinate axis indicator in the bottom-left corner."""
-        origin_s = QPointF(50.0, self.height() - 50.0)
+        origin_s = QPointF(86.0, self.height() - 50.0)
         axis_len = 32.0
 
         rad_az = math.radians(self.azimuth_deg)
@@ -1261,27 +1263,34 @@ class Schema3DCanvas(QOpenGLWidget):
         y_s = proj_dir(0, 1, 0)
         z_s = proj_dir(0, 0, 1)
 
-        font = QFont("Segoe UI", 9, QFont.Weight.Bold)
+        font = letra(12, True)
         painter.setFont(font)
 
-        # X Axis (Red / Length)
+        # X: ancho
         painter.setPen(QPen(QColor("#ef4444"), 2.0))
         painter.drawLine(origin_s, x_s)
-        painter.drawText(x_s + QPointF(4, 4), "X (L)")
+        self._nombre_eje(painter, origin_s, x_s, "Ancho")
 
-        # Y Axis (Green / Width)
+        # Y: largo (fondo, en un case parado o acostado)
         painter.setPen(QPen(QColor("#22c55e"), 2.0))
         painter.drawLine(origin_s, y_s)
-        painter.drawText(y_s + QPointF(4, 4), "Y (W)")
+        self._nombre_eje(painter, origin_s, y_s, self.nombre_largo)
 
-        # Z Axis (Blue / Height)
+        # Z: alto
         painter.setPen(QPen(QColor("#3b82f6"), 2.0))
         painter.drawLine(origin_s, z_s)
-        painter.drawText(z_s + QPointF(4, -4), "Z (H)")
+        painter.drawText(z_s + QPointF(4, -4), "Alto")
+
+    @staticmethod
+    def _nombre_eje(painter: QPainter, origen: QPointF, punta: QPointF, texto: str) -> None:
+        """El nombre junto a la punta, del lado de afuera, para que no quede sobre los ejes."""
+        izquierda = punta.x() < origen.x()
+        ancho = painter.fontMetrics().horizontalAdvance(texto)
+        painter.drawText(punta + QPointF(-ancho - 4 if izquierda else 4, 4), texto)
 
     def _draw_hud(self, painter: QPainter) -> None:
         """Draws HUD viewport status overlay in top-left."""
-        painter.setFont(QFont("Segoe UI", 9))
+        painter.setFont(letra(12))
         painter.setPen(QColor("#5b6475") if self.fondo_claro else QColor("#8b97b0"))
         proj_name = "Perspectiva" if self.is_perspective else "Paralela (orto)"
         info = f"{proj_name} | Azimut {self.azimuth_deg:.0f}° | Elevación {self.elevation_deg:.0f}° | Zoom {self.zoom_factor:.2f}x"
@@ -1289,6 +1298,6 @@ class Schema3DCanvas(QOpenGLWidget):
 
         if self.highlighted_labels or self.highlighted_wall_indices:
             sel_text = ", ".join(sorted(lbl for lbl in self.highlighted_labels)) if self.highlighted_labels else f"Divisor #{list(self.highlighted_wall_indices)[0] + 1}"
-            painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            painter.setFont(letra(12, True))
             painter.setPen(QColor(COLORS.get("highlight_edge", "#fde047")))
             painter.drawText(12, 38, f"★ Resaltado: {sel_text}")

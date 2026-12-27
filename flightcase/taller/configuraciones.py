@@ -27,6 +27,15 @@ MEDIDAS = {"int_ancho", "int_prof", "int_alto_cuerpo", "int_alto_tapa", "int_alt
 # Lo que se cargó en este case en particular: se guarda sólo si se pide.
 CONTENIDO = {"equipos", "espumas", "cajones", "rack_u", "rack_equipos", "bandejas", "piezas_extra"}
 
+# Hasta la 0.4.5 los artículos del catálogo tenían su propia sección; ahora cada uno está junto a sus
+# medidas. Lo guardado en aquella sección se sigue cargando desde el menú de «Esquineros».
+SECCION_CATALOGO = "Herrajes del catálogo FR Sistemas"
+PARAMETROS_CATALOGO = (
+    "ref_placa", "ref_angulo", "ref_hibrido", "ref_cierre_macho", "ref_cierre_hembra", "ref_esquinero", "ref_cierre",
+    "ref_manija", "ref_rueda", "ref_rueda_freno", "ref_rueda_fija", "ref_cazoleta", "ref_plato", "ref_remache",
+    "usar_catalogo_remaches")
+HEREDA = {"Esquineros": SECCION_CATALOGO}
+
 
 @dataclass
 class Configuracion:
@@ -63,7 +72,7 @@ def todas() -> List[Configuracion]:
 
 
 def de_seccion(seccion: str) -> List[Configuracion]:
-    return sorted((c for c in todas() if c.seccion == seccion), key=lambda c: c.nombre.lower())
+    return sorted((c for c in todas() if c.seccion in (seccion, HEREDA.get(seccion))), key=lambda c: c.nombre.lower())
 
 
 def _a_id(seccion: str, nombre: str) -> str:
@@ -95,7 +104,8 @@ def aplicar(params: Dict[str, Any], conf: Configuracion, defectos: Dict[str, Any
 
     Sólo cambian los parámetros de esa sección que la configuración trae; los que se
     agregaron a la app después de guardarla quedan como estaban."""
-    validos = set(secciones().get(conf.seccion, [])) - MEDIDAS
+    validos = (set(PARAMETROS_CATALOGO) if conf.seccion == SECCION_CATALOGO
+               else set(secciones().get(conf.seccion, [])) - MEDIDAS)
     nuevo = dict(params)
     nuevo.update({k: v for k, v in conf.params.items() if k in validos and k in defectos})
     return nuevo

@@ -8,6 +8,9 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional, Tuple
 
+from .campos import nombres_medidas
+from .control import NO_CORTAR
+
 # Palabra del aviso -> parámetro donde se arregla. Gana la primera que aparece en esta lista.
 PALABRAS: Tuple[Tuple[str, str], ...] = (
     (r"fórmula", "formulas"), (r"perfil híbrido|hibrido", "hibrido_descuento"), (r"herrajes? a mano|a mano", "herrajes_manuales"),
@@ -27,6 +30,15 @@ def destino(aviso: str, res: Any, params: Dict[str, Any]) -> Tuple[Optional[str]
     for p in res.paneles:
         if len(p.nombre) > largo and re.search(r"(?<!\w)" + re.escape(p.nombre) + r"(?!\w)", aviso):
             panel, largo = p.id, len(p.nombre)
+    m = re.search(r"no es una opción de (\w+)", aviso)
+    if m and m.group(1) in params:
+        return panel, m.group(1)
+    if aviso.startswith(NO_CORTAR + "el "):          # medidas del case (control.avisos_medidas)
+        por_nombre = {n.lower(): c for c, n in nombres_medidas(params.get("orientacion")).items()}
+        medida = {"ancho": "int_ancho", "largo": "int_prof", "alto": "int_alto_cuerpo", "cuerpo": "int_alto_cuerpo", "tapa": "int_alto_tapa"}
+        for n in sorted(por_nombre, key=len, reverse=True):
+            if aviso[len(NO_CORTAR + "el "):].startswith(n):
+                return None, medida[por_nombre[n]]
     for m in re.finditer(r"\b[a-z0-9]+(?:_[a-z0-9]+)+\b", aviso):
         if m.group() in params:
             return panel, m.group()

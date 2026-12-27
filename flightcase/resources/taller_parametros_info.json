@@ -238,6 +238,11 @@
   "seccion": "Placa",
   "parametros": [
    {
+    "nombre": "ref_placa",
+    "ayuda": "Elegí el artículo de la lista (escribí parte del nombre o del número para buscar) y sus medidas reemplazan a las de esta sección. Vacío = usar las medidas escritas a mano. Los marcados con * tienen medidas estimadas: verificalas con la pieza.",
+    "etiqueta": "Placa (catálogo)"
+   },
+   {
     "nombre": "placa_esp",
     "ayuda": "espesor del multilaminado / fenólico",
     "etiqueta": "Espesor de la placa"
@@ -261,6 +266,16 @@
     "nombre": "sistema",
     "ayuda": "\"angulo\": ángulo de aluminio remachado por fuera; el frente y la trasera van de punta a punta, los laterales entre ellos, el piso y el techo quedan adentro de las paredes. \"hibrido\": perfil híbrido de canal; ningún panel toca a otro, todos se retiran 'hibrido_descuento' desde la arista exterior.",
     "etiqueta": "Sistema de armado"
+   },
+   {
+    "nombre": "ref_angulo",
+    "ayuda": "ej. \"08-6105\" ángulo 30x30",
+    "etiqueta": "Ángulo (catálogo)"
+   },
+   {
+    "nombre": "ref_hibrido",
+    "ayuda": "ej. \"08-6203\" híbrido 10 mm",
+    "etiqueta": "Perfil híbrido (catálogo)"
    },
    {
     "nombre": "angulo_ala",
@@ -293,6 +308,11 @@
   "seccion": "Esquineros",
   "parametros": [
    {
+    "nombre": "ref_esquinero",
+    "ayuda": "ej. \"08-41076\" bola grande paso 30",
+    "etiqueta": "Esquinero (catálogo)"
+   },
+   {
     "nombre": "esq_pata",
     "ayuda": "largo de pata del esquinero bola",
     "etiqueta": "Pata del esquinero"
@@ -317,6 +337,16 @@
  {
   "seccion": "Perfil de cierre macho (cuerpo) / hembra (tapa)",
   "parametros": [
+   {
+    "nombre": "ref_cierre_macho",
+    "ayuda": "ej. \"08-Q6502M\"",
+    "etiqueta": "Perfil de cierre macho (catálogo)"
+   },
+   {
+    "nombre": "ref_cierre_hembra",
+    "ayuda": "ej. \"08-Q6502F\"",
+    "etiqueta": "Perfil de cierre hembra (catálogo)"
+   },
    {
     "nombre": "cierre_m_alto",
     "ayuda": "alto del macho, desde su borde inferior hasta el plano de cierre",
@@ -363,6 +393,11 @@
     "etiqueta": "Manijas"
    },
    {
+    "nombre": "ref_manija",
+    "ayuda": "ej. \"08-34082\" asa retráctil mediana",
+    "etiqueta": "Manija (catálogo)"
+   },
+   {
     "nombre": "manija_corte_ancho",
     "ayuda": "",
     "etiqueta": "Ancho del calado de la manija"
@@ -403,6 +438,11 @@
   "seccion": "Cierres mariposa",
   "parametros": [
    {
+    "nombre": "ref_cierre",
+    "ayuda": "ej. \"08-17250S\" mariposa grande embutido",
+    "etiqueta": "Cierre (catálogo)"
+   },
+   {
     "nombre": "cierre_margen",
     "ayuda": "distancia del borde del case al primer cierre",
     "etiqueta": "Margen del primer cierre"
@@ -431,6 +471,21 @@
     "nombre": "ruedas",
     "ayuda": "0 = sin ruedas, 4 = una en cada esquina",
     "etiqueta": "Ruedas"
+   },
+   {
+    "nombre": "ref_rueda",
+    "ayuda": "ej. \"08-372151\" rueda 100 mm sin freno",
+    "etiqueta": "Rueda sin freno (catálogo)"
+   },
+   {
+    "nombre": "ref_rueda_freno",
+    "ayuda": "ej. \"08-372191\" rueda 100 mm con freno",
+    "etiqueta": "Rueda con freno (catálogo)"
+   },
+   {
+    "nombre": "ref_rueda_fija",
+    "ayuda": "rueda sin giro para las ruedas fijas, ej. \"LBD-R100F\"; vacío = la misma medida que la giratoria",
+    "etiqueta": "Rueda fija (catálogo)"
    },
    {
     "nombre": "rueda_diametro",
@@ -476,6 +531,11 @@
     "nombre": "cazoletas",
     "ayuda": "cada rueda va metida en una cazoleta de acero embutida en el piso: el case queda más bajo (la profundidad de la cazoleta) y la rueda no sobresale tanto. Se cala el piso y la cazoleta se remacha por el reborde; los bulones de la rueda van en la cazoleta. No se usa con base de ruedas.",
     "etiqueta": "Ruedas en cazoleta"
+   },
+   {
+    "nombre": "ref_cazoleta",
+    "ayuda": "cazoleta de acero para embutir la rueda, ej. \"LBD-CZ100\"",
+    "etiqueta": "Cazoleta (catálogo)"
    },
    {
     "nombre": "cazoleta_corte",
@@ -838,6 +898,11 @@
     "etiqueta": "Platos de apilado"
    },
    {
+    "nombre": "ref_plato",
+    "ayuda": "ej. \"08-38083\" base empotrable (plato de apilado)",
+    "etiqueta": "Plato de apilado (catálogo)"
+   },
+   {
     "nombre": "encastre_corte",
     "ayuda": "calado en el techo (lo indica el fabricante del plato)",
     "etiqueta": "Calado del plato"
@@ -878,6 +943,16 @@
   "seccion": "Corte y compra",
   "parametros": [
    {
+    "nombre": "ref_remache",
+    "ayuda": "vacío = el más corto que alcance, según placa y perfil",
+    "etiqueta": "Remache (catálogo)"
+   },
+   {
+    "nombre": "usar_catalogo_remaches",
+    "ayuda": "",
+    "etiqueta": "Remaches del catálogo"
+   },
+   {
     "nombre": "barra_largo",
     "ayuda": "largo de barra de perfil",
     "etiqueta": "Largo de barra de perfil"
@@ -916,86 +991,6 @@
     "nombre": "remache_d",
     "ayuda": "diámetro del remache pop",
     "etiqueta": "Diámetro del remache"
-   }
-  ]
- },
- {
-  "seccion": "Herrajes del catálogo FR Sistemas",
-  "parametros": [
-   {
-    "nombre": "ref_placa",
-    "ayuda": "Elegí el artículo de la lista (escribí parte del nombre o del número para buscar) y sus medidas reemplazan a los parámetros de arriba. Vacío = usar los parámetros. Los marcados con * tienen medidas estimadas: verificalas con la pieza. ej. \"05-001\" tablero abedul 9,6 mm",
-    "etiqueta": "Placa (catálogo)"
-   },
-   {
-    "nombre": "ref_angulo",
-    "ayuda": "ej. \"08-6105\" ángulo 30x30",
-    "etiqueta": "Ángulo (catálogo)"
-   },
-   {
-    "nombre": "ref_hibrido",
-    "ayuda": "ej. \"08-6203\" híbrido 10 mm",
-    "etiqueta": "Perfil híbrido (catálogo)"
-   },
-   {
-    "nombre": "ref_cierre_macho",
-    "ayuda": "ej. \"08-Q6502M\"",
-    "etiqueta": "Perfil de cierre macho (catálogo)"
-   },
-   {
-    "nombre": "ref_cierre_hembra",
-    "ayuda": "ej. \"08-Q6502F\"",
-    "etiqueta": "Perfil de cierre hembra (catálogo)"
-   },
-   {
-    "nombre": "ref_esquinero",
-    "ayuda": "ej. \"08-41076\" bola grande paso 30",
-    "etiqueta": "Esquinero (catálogo)"
-   },
-   {
-    "nombre": "ref_cierre",
-    "ayuda": "ej. \"08-17250S\" mariposa grande embutido",
-    "etiqueta": "Cierre (catálogo)"
-   },
-   {
-    "nombre": "ref_manija",
-    "ayuda": "ej. \"08-34082\" asa retráctil mediana",
-    "etiqueta": "Manija (catálogo)"
-   },
-   {
-    "nombre": "ref_rueda",
-    "ayuda": "ej. \"08-372151\" rueda 100 mm sin freno",
-    "etiqueta": "Rueda sin freno (catálogo)"
-   },
-   {
-    "nombre": "ref_rueda_freno",
-    "ayuda": "ej. \"08-372191\" rueda 100 mm con freno",
-    "etiqueta": "Rueda con freno (catálogo)"
-   },
-   {
-    "nombre": "ref_rueda_fija",
-    "ayuda": "rueda sin giro para las ruedas fijas, ej. \"LBD-R100F\"; vacío = la misma medida que la giratoria",
-    "etiqueta": "Rueda fija (catálogo)"
-   },
-   {
-    "nombre": "ref_cazoleta",
-    "ayuda": "cazoleta de acero para embutir la rueda, ej. \"LBD-CZ100\"",
-    "etiqueta": "Cazoleta (catálogo)"
-   },
-   {
-    "nombre": "ref_plato",
-    "ayuda": "ej. \"08-38083\" base empotrable (plato de apilado)",
-    "etiqueta": "Plato de apilado (catálogo)"
-   },
-   {
-    "nombre": "ref_remache",
-    "ayuda": "vacío = el más corto que alcance, según placa y perfil",
-    "etiqueta": "Remache (catálogo)"
-   },
-   {
-    "nombre": "usar_catalogo_remaches",
-    "ayuda": "",
-    "etiqueta": "Remaches del catálogo"
    }
   ]
  },

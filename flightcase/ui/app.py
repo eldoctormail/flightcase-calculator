@@ -10,13 +10,15 @@ from datetime import datetime
 
 from PySide6.QtCore import QEvent, QLockFile, QObject, QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QIcon, QKeySequence, QSurfaceFormat
-from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow, QMenu, QMessageBox,
-                               QStatusBar, QWidget)
+from PySide6.QtWidgets import (QAbstractSlider, QAbstractSpinBox, QApplication, QComboBox, QFileDialog, QLabel, QMainWindow,
+                               QMenu, QMessageBox, QScrollBar, QStatusBar, QWidget)
 
 from ..paths import bundled_resource
 from ..taller import recuperacion
 from ..taller.scad import leer_proyecto
-from .theme import DARK_THEME_QSS
+from . import letra
+from .idioma import poner_castellano
+from .theme import TAMANOS_LETRA
 from .widgets import TallerWidget
 
 TITULO = "LBD Flightcase Maker"
@@ -288,13 +290,6 @@ class FlightCaseMainWindow(QMainWindow):
                      "El case armado para abrir en Fusion, SolidWorks o FreeCAD")
         self._accion(m, "Paquete del &taller desde un .scad sin abrirlo...", "Ctrl+T", self._export_taller_pack)
         m.addSeparator()
-        self._accion(m, "&Tanda de varios cases...", "Ctrl+Alt+T", self.taller_widget.abrir_tanda,
-                     "Cortar varios cases juntos: placas, barras y lista de compras de todos")
-        self._accion(m, "Car&ga del camión...", "Ctrl+Alt+G", self.taller_widget.abrir_camion,
-                     "Dónde va cada case en el camión o la camioneta, en qué orden cargarlos y cuánto pesa todo")
-        self._accion(m, "Stock y retaz&os...", "Ctrl+Alt+R", self.taller_widget.abrir_stock,
-                     "Los retazos de placa, los tramos de perfil y los herrajes que hay en el taller")
-        m.addSeparator()
         self._accion(m, "&Salir", "Ctrl+Q", self.close)
         self._update_recent_files_menu()
 
@@ -308,16 +303,46 @@ class FlightCaseMainWindow(QMainWindow):
         self._accion(self.edit_menu, "Copiar &imagen de la vista 3D", "Ctrl+Shift+C", self.taller_widget.copiar_imagen_3d,
                      "Copia la vista 3D (sin fondo) para pegarla en otro programa")
         self.edit_menu.addSeparator()
-        self._accion(self.edit_menu, "&Biblioteca de equipos...", "Ctrl+B", self.taller_widget.biblioteca,
-                     "Tus equipos con sus medidas, para usarlos en la espuma o el rack de cualquier case")
-        self._accion(self.edit_menu, "Contorno desde una &foto...", "Ctrl+Alt+F", self.taller_widget.contorno_desde_foto,
-                     "Sacale una foto a un equipo sobre una hoja A4 y usá su contorno para calar la espuma")
-        self._accion(self.edit_menu, "&Catálogo de herrajes y placas...", "Ctrl+K", lambda: self.taller_widget.editar_catalogo(),
-                     "Las medidas reales de tus herrajes, perfiles y placas, con importar y exportar planilla CSV")
-        self._accion(self.edit_menu, "Qué &medir...", "Ctrl+Alt+M", self.taller_widget.que_medir,
-                     "Los herrajes, perfiles y placas con medidas sin confirmar, empezando por los que más usás")
+        self._accion(self.edit_menu, "&Buscar un dato", "Ctrl+F", self._buscar_dato,
+                     "Escribí qué querés cambiar (freno, radio, espuma…) y te lleva al campo")
         self.taller_widget.historial_cambiado.connect(self._actualizar_historial)
         self._actualizar_historial()
+
+        self.taller_menu = barra.addMenu("&Taller")
+        m = self.taller_menu
+        self._accion(m, "&Tanda de varios cases...", "Ctrl+Alt+T", self.taller_widget.abrir_tanda,
+                     "Cortar varios cases juntos: placas, barras y lista de compras de todos")
+        self._accion(m, "Car&ga del camión...", "Ctrl+Alt+G", self.taller_widget.abrir_camion,
+                     "Dónde va cada case en el camión o la camioneta, en qué orden cargarlos y cuánto pesa todo")
+        self._accion(m, "Stock y retaz&os...", "Ctrl+Alt+R", self.taller_widget.abrir_stock,
+                     "Los retazos de placa, los tramos de perfil y los herrajes que hay en el taller")
+        m.addSeparator()
+        self._accion(m, "&Catálogo de herrajes y placas...", "Ctrl+K", lambda: self.taller_widget.editar_catalogo(),
+                     "Las medidas reales de tus herrajes, perfiles y placas, con importar y exportar planilla CSV")
+        self._accion(m, "Qué &medir...", "Ctrl+Alt+M", self.taller_widget.que_medir,
+                     "Los herrajes, perfiles y placas con medidas sin confirmar, empezando por los que más usás")
+        m.addSeparator()
+        self._accion(m, "&Biblioteca de equipos...", "Ctrl+B", self.taller_widget.biblioteca,
+                     "Tus equipos con sus medidas, para usarlos en la espuma o el rack de cualquier case")
+        self._accion(m, "Contorno desde una &foto...", "Ctrl+Alt+F", self.taller_widget.contorno_desde_foto,
+                     "Sacale una foto a un equipo sobre una hoja A4 y usá su contorno para calar la espuma")
+
+        self.ver_menu = barra.addMenu("&Ver")
+        menu_letra = self.ver_menu.addMenu("Tamaño de &letra")
+        grupo_letra = QActionGroup(self)
+        self.acciones_letra = {}
+        for clave, (nombre, _) in TAMANOS_LETRA.items():
+            a = QAction(nombre, self, checkable=True)
+            a.setChecked(clave == letra.tamano_guardado())
+            a.triggered.connect(lambda _=False, c=clave: self.poner_letra(c))
+            grupo_letra.addAction(a)
+            menu_letra.addAction(a)
+            self.acciones_letra[clave] = a
+        self.accion_ver_todo = QAction("&Todos los datos, también los que este case no usa", self, checkable=True)
+        self.accion_ver_todo.setChecked(self.taller_widget.viendo_todo)
+        self.accion_ver_todo.triggered.connect(self.taller_widget.ver_todo)
+        self.ver_menu.aboutToShow.connect(lambda: self.accion_ver_todo.setChecked(self.taller_widget.viendo_todo))
+        self.ver_menu.addAction(self.accion_ver_todo)
 
         self.help_menu = barra.addMenu("A&yuda")
         a = self._accion(self.help_menu, f"&Acerca de {TITULO}...", None, self.acerca_de, "Autor y versión")
@@ -332,6 +357,16 @@ class FlightCaseMainWindow(QMainWindow):
         a.setChecked(self.actualizador.buscar_al_abrir)
         a.toggled.connect(lambda v: setattr(self.actualizador, "buscar_al_abrir", v))
         self.help_menu.addAction(a)
+
+    def poner_letra(self, tamano: str) -> None:
+        letra.aplicar(QApplication.instance(), tamano)
+        self.acciones_letra[tamano].setChecked(True)
+
+    def _buscar_dato(self) -> None:
+        t = self.taller_widget
+        t.btn_panel.setChecked(True)
+        t.buscador.setFocus()
+        t.buscador.selectAll()
 
     def _confirmar_para_actualizar(self) -> bool:
         """Antes de cerrar para instalar una versión nueva (si ya se respondió, al cerrar no se vuelve a preguntar)."""
@@ -350,10 +385,14 @@ class FlightCaseMainWindow(QMainWindow):
 
     def eventFilter(self, obj, event) -> bool:
         """Ctrl+Z / Ctrl+Y deshacen el case aunque el cursor esté en un campo numérico
-        (si no, el campo se queda con el atajo para deshacer su propio texto)."""
+        (si no, el campo se queda con el atajo para deshacer su propio texto). Y la rueda del mouse
+        sobre un campo mueve la página: los valores sólo cambian escribiendo, con las flechas o eligiendo."""
+        if event.type() == QEvent.Type.Wheel and isinstance(obj, (QAbstractSpinBox, QComboBox, QAbstractSlider)) \
+                and not isinstance(obj, QScrollBar):
+            event.ignore()             # sigue al panel de atrás, que es el que se desplaza
+            return True
         if event.type() == QEvent.Type.ShortcutOverride and isinstance(obj, QWidget) \
                 and self.taller_widget.isAncestorOf(obj):
-            from PySide6.QtWidgets import QAbstractSpinBox
             w = obj
             while w is not None and not isinstance(w, QAbstractSpinBox):
                 w = w.parentWidget()
@@ -587,7 +626,8 @@ def run_app() -> int:
     QSurfaceFormat.setDefaultFormat(gl_format)
 
     app = QApplication.instance() or QApplication(sys.argv)
-    app.setStyleSheet(DARK_THEME_QSS)
+    poner_castellano(app)
+    letra.aplicar(app)
     app.setApplicationName(TITULO)
     app.setWindowIcon(icono_app())
     if sys.platform == "win32":   # que la barra de tareas muestre nuestro ícono y no el de Python

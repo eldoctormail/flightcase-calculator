@@ -33,6 +33,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..letra import pixeles
+from .flujo import Flujo
 from ...taller import herrajes_auto as ha
 from ...taller import herrajes_manuales as hm
 from ...taller.modelo import ResultadoTaller, catalogo_actual, fmt
@@ -143,7 +145,7 @@ class Lienzo2D(QWidget):
             return
         k, _, _ = self._escala()
         chico = QFont(self.font())
-        chico.setPointSizeF(max(self.font().pointSizeF() - 1.5, 7))
+        chico.setPixelSize(max(pixeles(self.font()) - 2, 9))
         p.setFont(chico)
         def poligono(pts) -> QPolygonF:
             return QPolygonF([self.a_pantalla(*c.a_vista(*q)) for q in pts])
@@ -609,6 +611,8 @@ class HerrajesManualesWidget(QWidget):
         f1.addWidget(QLabel("Herraje:"))
         self.cmb_marca = QComboBox()
         self.cmb_marca.setToolTip("Mostrar sólo los herrajes de una marca")
+        self.cmb_marca.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cmb_marca.setMinimumContentsLength(12)
         self.cmb_marca.currentIndexChanged.connect(lambda *_: self._llenar_refs())
         f1.addWidget(self.cmb_marca)
         self.cmb_ref = QComboBox()
@@ -616,6 +620,8 @@ class HerrajesManualesWidget(QWidget):
         self.cmb_ref.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self._llenar_refs()
         f1.addWidget(self.cmb_ref, 1)
+        raiz.addLayout(f1)
+        f1 = Flujo()
         self.btn_agregar = QPushButton("Agregar")
         self.btn_agregar.setToolTip("Agrega el herraje elegido en el centro de la cara (o hacé doble clic en la cara)")
         self.btn_agregar.clicked.connect(lambda: self.agregar())
@@ -663,7 +669,7 @@ class HerrajesManualesWidget(QWidget):
         self.sp_alto.valueChanged.connect(self._editado)
         self.cmb_modo.currentIndexChanged.connect(self._editado)
 
-        f3 = QHBoxLayout()
+        f3 = Flujo()
         self.botones: Dict[str, QPushButton] = {}
         for clave, texto, ayuda, slot in (
                 ("copiar", "Copiar", "Duplica el herraje al lado (Ctrl+D)", self.copiar),
@@ -683,7 +689,6 @@ class HerrajesManualesWidget(QWidget):
             b.clicked.connect(slot)
             f3.addWidget(b)
             self.botones[clave] = b
-        f3.addStretch(1)
         self.chk_iman = QCheckBox("Imán")
         self.chk_iman.setChecked(True)
         self.chk_iman.setToolTip("Al arrastrar, se pega a la junta de cierre, al aluminio, a los ejes de la cara y a "

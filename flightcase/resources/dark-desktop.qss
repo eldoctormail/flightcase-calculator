@@ -3,7 +3,7 @@
    texto #e6ecf7, texto suave #8b97b0, acento #3b82f6, marca #f5a524. */
 
 * {
-  font-size: 10pt;
+  font-size: 13.5px;
   color: #e6ecf7;
   outline: none;
 }
@@ -35,7 +35,7 @@ QFrame#cabecera {
 }
 
 QLabel#marca {
-  font-size: 13pt;
+  font-size: 17.5px;
   padding-right: 10px;
 }
 
@@ -55,7 +55,7 @@ QToolButton#botonLateral {
   border-radius: 6px;
   padding: 5px 2px 4px 2px;
   color: #8b97b0;
-  font-size: 8pt;
+  font-size: 10.5px;
 }
 
 QToolButton#botonLateral:hover {
@@ -68,7 +68,7 @@ QToolButton#botonLateral:checked {
   color: #ffffff;
 }
 
-QFrame#panelIzq, QFrame#panelIzq QScrollArea, QWidget#pagina, QFrame#cajaEstilo {
+QFrame#panelIzq, QFrame#panelIzq QScrollArea, QWidget#pagina, QWidget#cajaEstilo {
   background-color: #111a2c;
 }
 
@@ -77,7 +77,7 @@ QFrame#panelIzq {
 }
 
 QLabel#tituloPanel {
-  font-size: 12pt;
+  font-size: 16px;
   font-weight: 600;
   padding: 10px 10px 2px 10px;
   background-color: #111a2c;
@@ -132,7 +132,7 @@ QFrame#barraDatos {
 
 QLabel#datoTitulo {
   color: #6f7c96;
-  font-size: 8pt;
+  font-size: 10.5px;
 }
 
 QLabel#datoValor {
@@ -202,9 +202,30 @@ QPushButton#principal:hover, QPushButton[accent="1"]:hover {
   background-color: #3b82f6;
 }
 
+QPushButton#principal::menu-indicator {
+  image: none;
+}
+
+QPushButton#verTodo {
+  background-color: transparent;
+  border: 1px dashed #34466c;
+  color: #aab5cc;
+  text-align: center;
+}
+
+QPushButton#verTodo:hover {
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+QLabel#segunCatalogo {
+  color: #aab5cc;
+  padding: 3px 6px;
+}
+
 QPushButton#botonTapa {
   padding: 3px 8px;
-  font-size: 9pt;
+  font-size: 12px;
 }
 
 QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QTimeEdit, QDateTimeEdit, QComboBox {
@@ -228,9 +249,25 @@ QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabl
 }
 
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
-  background-color: #1f2a44;
+  background-color: #26334f;
   border: none;
-  width: 14px;
+  width: 16px;
+}
+
+QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
+  background-color: #34466c;
+}
+
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+  image: url("@DIBUJOS@/flecha-arriba.png");
+  width: 9px;
+  height: 6px;
+}
+
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
+  image: url("@DIBUJOS@/flecha-abajo.png");
+  width: 9px;
+  height: 6px;
 }
 
 /* Lista desplegable debajo del combo: el modo «popup» de Qt con hoja de estilos se abre
@@ -242,7 +279,17 @@ QComboBox {
 
 QComboBox::drop-down {
   border: none;
-  width: 18px;
+  width: 20px;
+}
+
+QComboBox::down-arrow {
+  image: url("@DIBUJOS@/flecha-abajo.png");
+  width: 9px;
+  height: 6px;
+}
+
+QComboBox::down-arrow:disabled {
+  image: none;
 }
 
 QComboBox QAbstractItemView {
@@ -279,6 +326,14 @@ QCheckBox::indicator:hover, QRadioButton::indicator:hover {
 QCheckBox::indicator:checked, QGroupBox::indicator:checked, QRadioButton::indicator:checked {
   background-color: #3b82f6;
   border-color: #60a5fa;
+}
+
+QCheckBox::indicator:checked, QGroupBox::indicator:checked {
+  image: url("@DIBUJOS@/tilde.png");
+}
+
+QRadioButton::indicator:checked {
+  image: url("@DIBUJOS@/punto.png");
 }
 
 QCheckBox::indicator:indeterminate {
@@ -560,7 +615,7 @@ QFrame#navInicio {
 }
 
 QLabel#marcaInicio {
-  font-size: 14pt;
+  font-size: 18.5px;
   font-weight: 700;
 }
 
@@ -589,7 +644,7 @@ QFrame#centroInicio, QWidget#paginaInicio, QScrollArea#scrollInicio {
 }
 
 QLabel#tituloInicio {
-  font-size: 20pt;
+  font-size: 26.5px;
   font-weight: 700;
 }
 
@@ -607,7 +662,7 @@ QLineEdit#nombreProyecto {
   background-color: transparent;
   border: none;
   padding: 0px;
-  font-size: 10.5pt;
+  font-size: 14px;
 }
 
 QPushButton#pestanaInicio {
@@ -658,7 +713,7 @@ QLabel#tituloTarjeta {
 
 QLabel#textoTarjeta {
   color: #8b97b0;
-  font-size: 9pt;
+  font-size: 12px;
 }
 
 QPushButton#chipEstilo {
@@ -666,7 +721,7 @@ QPushButton#chipEstilo {
   border: 1px solid #26334f;
   border-radius: 9px;
   padding: 2px 8px;
-  font-size: 8.5pt;
+  font-size: 11.5px;
   color: #aab5cc;
 }
 
@@ -687,7 +742,7 @@ QFrame#previaInicio {
 }
 
 QLabel#tituloPrevia {
-  font-size: 15pt;
+  font-size: 20px;
   font-weight: 700;
 }
 
@@ -698,12 +753,12 @@ QLabel#imagenPrevia {
 
 QLabel#familiaPrevia {
   color: #3b82f6;
-  font-size: 8pt;
+  font-size: 10.5px;
   font-weight: 600;
 }
 
 QLabel#nombrePrevia {
-  font-size: 12pt;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -757,7 +812,8 @@ QDoubleSpinBox#medida:focus, QComboBox#medicion:focus {
   border-color: #3b82f6;
 }
 
-QDoubleSpinBox#medida::up-button, QDoubleSpinBox#medida::down-button {
-  width: 0px;
-  border: none;
+
+/* la lista del buscador va en una ventana aparte, sin el estilo de los combos */
+QListView#resultadosBusqueda::item {
+  min-height: 24px;
 }
