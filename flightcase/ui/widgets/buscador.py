@@ -63,3 +63,7 @@ class BuscadorDatos(QLineEdit):
             self.resultados = []
             return
         super().keyPressEvent(ev)
+
+    def hideEvent(self, ev) -> None:  # noqa: N802
+        self._lista.popup().hide()         # la lista es otra ventana: no queda abierta sin el campo
+        super().hideEvent(ev)
