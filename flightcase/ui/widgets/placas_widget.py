@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..letra import pixeles
+from .iconos import aviso
 from ...taller import placas as P
 
 COLORES = ["#e8c99b", "#cfe0c3", "#c9d9ee", "#f0c9c9", "#e3d1ee", "#f5e6a8", "#cde8e6"]
@@ -211,7 +212,7 @@ class PlacasWidget(QWidget):
                   for r in P.resumen(self.placas)]
         if n_cases > 1:
             partes.append(f"Para {n_cases} cases.")
-        partes += [f"<span style='color:#d08a2b'>⚠ {a}</span>" for a in self.avisos]
+        partes += [f"<span style='color:#d08a2b'>{aviso(a, '#d08a2b')}</span>" for a in self.avisos]
         self.lbl.setText("<br>".join(partes) or "Sin piezas para acomodar.")
         self.btn_dxf.setEnabled(bool(self.placas))
 

@@ -1,67 +1,25 @@
 """Barra de navegación de la vista 3D: zoom, mano para mover, girar, vistas y encuadrar.
 
-Los íconos se dibujan acá con QPainter, así se ven igual en Windows y en Mac.
+Los íconos son SVG del set Tabler (iconos.py), así se ven igual en Windows y en Mac.
 """
 
 from __future__ import annotations
 
 from typing import Dict, Optional
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QToolButton, QWidget
 
+from .iconos import icono
 from .schema_3d_widget import Schema3DCanvas
 
 LADO = 22
-COLOR = QColor(235, 235, 235)
+COLOR = "#ebebeb"
 
 
-def _svg(nombre: str, escala: int) -> QPixmap:
-    """Un ícono del set Tabler (MIT, resources/iconos) pintado del color de la barra."""
-    from PySide6.QtCore import QByteArray
-    from PySide6.QtSvg import QSvgRenderer
-    from ...paths import bundled_resource
-    texto = bundled_resource(f"iconos/{nombre}.svg").read_text(encoding="utf-8")
-    texto = texto.replace("currentColor", COLOR.name()).replace('stroke-width="2"', 'stroke-width="1.75"')
-    pm = QPixmap(LADO * escala, LADO * escala)
-    pm.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    QSvgRenderer(QByteArray(texto.encode())).render(p, QRectF(0, 0, LADO * escala, LADO * escala))
-    p.end()
-    pm.setDevicePixelRatio(escala)
-    return pm
-
-
-def _icono(dibujar) -> QIcon:
-    """`dibujar` es el nombre de un SVG del set o una función que pinta con QPainter."""
-    icono = QIcon()
-    if isinstance(dibujar, str):
-        for escala in (1, 2):
-            icono.addPixmap(_svg(dibujar, escala))
-        return icono
-    for escala in (1, 2):
-        pm = QPixmap(LADO * escala, LADO * escala)
-        pm.setDevicePixelRatio(escala)
-        pm.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(COLOR, 1.8)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        dibujar(p)
-        p.end()
-        icono.addPixmap(pm)
-    return icono
-
-
-def _ejes(p: QPainter) -> None:
-    o = QPointF(6, 16)
-    for fin, color in ((QPointF(19, 16), "#f87171"), (QPointF(6, 3), "#60a5fa"), (QPointF(15, 9), "#4ade80")):
-        p.setPen(QPen(QColor(color), 1.8))
-        p.drawLine(o, fin)
+def _icono(nombre: str) -> QIcon:
+    return icono(nombre, COLOR, COLOR, LADO)
 
 
 class BarraVista3D(QFrame):
@@ -76,9 +34,9 @@ class BarraVista3D(QFrame):
         fila.setContentsMargins(4, 2, 4, 2)
         fila.setSpacing(2)
 
-        def boton(clave: str, icono, ayuda: str, accion=None, marcable: bool = False) -> QToolButton:
+        def boton(clave: str, dibujo: str, ayuda: str, accion=None, marcable: bool = False) -> QToolButton:
             b = QToolButton(self)
-            b.setIcon(_icono(icono))
+            b.setIcon(_icono(dibujo))
             b.setIconSize(QSize(LADO, LADO))
             b.setToolTip(ayuda)
             b.setCheckable(marcable)
@@ -132,7 +90,7 @@ class BarraVista3D(QFrame):
             canvas.show_dimensions)
         boton("medir", "ruler-measure", "Medir: clic en dos puntos del case (se engancha a las esquinas). Esc borra",
               canvas.set_modo_medir, marcable=True)
-        boton("ejes", _ejes, "Mostrar los ejes", canvas.set_mostrar_ejes, marcable=True).setChecked(canvas.show_axes)
+        boton("ejes", "gizmo", "Mostrar los ejes", canvas.set_mostrar_ejes, marcable=True).setChecked(canvas.show_axes)
         fila.addStretch(1)
         canvas.projection_changed.connect(self._sincronizar_perspectiva)
 

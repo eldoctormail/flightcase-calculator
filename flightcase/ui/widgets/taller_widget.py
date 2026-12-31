@@ -460,9 +460,10 @@ class _EditorTabla:
                 self.tabla.setTextElideMode(Qt.ElideLeft)
         self.tabla.cellChanged.connect(lambda *_: self._al_cambiar())
         lay.addWidget(self.tabla)
+        from .iconos import icono
         botones = Flujo()
-        for texto, slot in (("+ Agregar", self._agregar), ("− Quitar", self._quitar)):
-            b = QPushButton(texto)
+        for dibujo, texto, slot in (("plus", "Agregar", self._agregar), ("minus", "Quitar", self._quitar)):
+            b = QPushButton(icono(dibujo), texto)
             b.clicked.connect(slot)
             botones.addWidget(b)
         if nombre in ("equipos", "rack_equipos"):   # biblioteca de equipos propios
@@ -700,6 +701,9 @@ class TallerWidget(QWidget):
         ("vista", "Vista", ()),
     )
 
+    ICONOS_LATERAL = {"medidas": "ruler-2", "armado": "package", "herrajes": "nut", "ruedas": "wheel",
+                      "interior": "layout-board", "accesorios": "puzzle", "vista": "eye"}
+
     def _grupo_de(self, n_sec: int, titulo: str) -> str:
         if n_sec == 0:
             return "medidas"
@@ -709,7 +713,7 @@ class TallerWidget(QWidget):
         return "accesorios"
 
     def _init_ui(self) -> None:
-        from .iconos import DIBUJOS, icono
+        from .iconos import icono
         from .panel_vista import PanelVista
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
@@ -729,10 +733,10 @@ class TallerWidget(QWidget):
         self.lbl_archivo.setObjectName("archivo")
         barra.addWidget(self.lbl_archivo, 1)
         self.btn_deshacer = QPushButton("Deshacer")
-        self.btn_deshacer.setIcon(icono(DIBUJOS["deshacer"]))
+        self.btn_deshacer.setIcon(icono("arrow-back-up"))
         self.btn_deshacer.clicked.connect(self.deshacer)
         self.btn_rehacer = QPushButton("Rehacer")
-        self.btn_rehacer.setIcon(icono(DIBUJOS["rehacer"]))
+        self.btn_rehacer.setIcon(icono("arrow-forward-up"))
         self.btn_rehacer.clicked.connect(self.rehacer)
         barra.addWidget(self.btn_deshacer)
         barra.addWidget(self.btn_rehacer)
@@ -746,9 +750,10 @@ class TallerWidget(QWidget):
             b.setToolTip(ayuda)
             b.clicked.connect(slot)
             barra.addWidget(b)
-        self.btn_exportar = QPushButton("Exportar ▾")
+        self.btn_exportar = QPushButton("Exportar")
+        self.btn_exportar.setProperty("conMenu", "1")
         self.btn_exportar.setObjectName("principal")       # la acción principal, resaltada
-        self.btn_exportar.setIcon(icono(DIBUJOS["exportar"], "#ffffff"))
+        self.btn_exportar.setIcon(icono("upload", "#ffffff"))
         menu = QMenu(self.btn_exportar)
         for texto, slot in (("Paquete del taller: planos, DXF, listas e instructivo…", lambda: self.exportar()),
                             ("Planos (PDF)…", lambda: self.exportar_planos()),
@@ -776,11 +781,11 @@ class TallerWidget(QWidget):
         self.grupo_lateral = QButtonGroup(self)
         self.grupo_lateral.setExclusive(True)
 
-        def boton_lateral(clave: str, texto: str, marcable: bool = True) -> QToolButton:
+        def boton_lateral(dibujo: str, texto: str, marcable: bool = True) -> QToolButton:
             b = QToolButton()
             b.setObjectName("botonLateral")
             b.setText(texto)
-            b.setIcon(icono(DIBUJOS[clave]))
+            b.setIcon(icono(dibujo))
             b.setIconSize(QSize(22, 22))
             b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             b.setCheckable(marcable)
@@ -788,13 +793,13 @@ class TallerWidget(QWidget):
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             return b
         for clave, texto, _ in self.GRUPOS_LATERAL:
-            b = boton_lateral(clave, texto)
+            b = boton_lateral(self.ICONOS_LATERAL[clave], texto)
             b.clicked.connect(lambda _=False, c=clave: self.mostrar_grupo(c))
             self.grupo_lateral.addButton(b)
             self.botones_lateral[clave] = b
             ll.addWidget(b)
         ll.addStretch(1)
-        self.btn_panel = boton_lateral("panel", "Panel")
+        self.btn_panel = boton_lateral("layout-sidebar", "Panel")
         self.btn_panel.setChecked(True)
         self.btn_panel.setToolTip("Mostrar u ocultar el panel de la izquierda (más lugar para la vista 3D)")
         self.btn_panel.toggled.connect(self._mostrar_panel)
@@ -1200,12 +1205,17 @@ class TallerWidget(QWidget):
         self.lbl_oculto.setVisible(bool(ocultas))
 
     def _cargar_estilos(self, elegir: str = "") -> None:
+        from .iconos import C_PROPIO, icono
+        self.cmb_estilo.setIconSize(QSize(14, 14))
         self.cmb_estilo.blockSignals(True)
         self.cmb_estilo.clear()
         self.cmb_estilo.addItem("Elegí un estilo para aplicarlo…", "")
         lista = estilos.todos()
         for e in lista:
-            self.cmb_estilo.addItem(("★ " if e.propio else "") + e.nombre, e.id)
+            if e.propio:
+                self.cmb_estilo.addItem(icono("star-filled", C_PROPIO, C_PROPIO), e.nombre, e.id)
+            else:
+                self.cmb_estilo.addItem(e.nombre, e.id)
             self.cmb_estilo.setItemData(self.cmb_estilo.count() - 1, e.descripcion, Qt.ToolTipRole)
         i = self.cmb_estilo.findData(elegir) if elegir else 0
         self.cmb_estilo.setCurrentIndex(max(i, 0))
@@ -1283,7 +1293,7 @@ class TallerWidget(QWidget):
     def _boton_configuraciones(self, seccion: str) -> QToolButton:
         b = QToolButton()
         b.setObjectName("botonConfig")
-        b.setText("Guardar / cargar ▾")
+        b.setText("Guardar / cargar")
         b.setToolTip("Guarda los valores de esta sección con un nombre, o carga una configuración "
                      "guardada antes (sólo cambia esta sección del case).")
         b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -2080,12 +2090,13 @@ class TallerWidget(QWidget):
     def _poner_avisos(self, res: ResultadoTaller) -> None:
         """Los avisos; los que se sabe dónde se arreglan son enlaces."""
         from ...taller.aviso_destino import destino
+        from .iconos import aviso
         self._destinos = [destino(a, res, self.params) for a in res.avisos]
         lineas = []
         textos = [self._con_nombres(a) for a in res.avisos]
         for i, (a, (panel, parametro)) in enumerate(zip(textos, self._destinos)):
             va = panel or parametro in self.editores or parametro == "herrajes_manuales" or parametro in self.MEDIDA_PARAMETRO.values()
-            lineas.append(f"⚠ <a href='{i}' style='color:#f0b44c'>{_html(a)}</a>" if va else f"⚠ {_html(a)}")
+            lineas.append(aviso(f"<a href='{i}' style='color:#f0b44c'>{_html(a)}</a>" if va else _html(a)))
         self.lbl_avisos.setText("<br>".join(lineas))
         self.lbl_avisos.setToolTip("Clic en un aviso: muestra la pieza y el dato para corregirlo" if lineas else "")
 
@@ -2138,7 +2149,10 @@ class TallerWidget(QWidget):
         self.datos["peso"].setText(f"{fmt(round(float(peso), 1))} kg" if isinstance(peso, (int, float)) and peso else "–")
         self.datos["peso"].parentWidget().setVisible(self.datos["peso"].text() != "–")
         n = len(res.avisos)
-        self.btn_avisos.setText(f"⚠ {n} para revisar" if n else "✓ Sin avisos")
+        self.btn_avisos.setText(f"{n} para revisar" if n else "Sin avisos")
+        from .iconos import icono
+        color = "#f5a524" if n else "#6fd39b"           # el del texto del botón
+        self.btn_avisos.setIcon(icono("alert-triangle" if n else "check", color, color))
         self.btn_avisos.setProperty("hay", bool(n))
         self.btn_avisos.style().unpolish(self.btn_avisos)
         self.btn_avisos.style().polish(self.btn_avisos)

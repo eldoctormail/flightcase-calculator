@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from ...taller import stock as S
 from ...taller import tanda as T
+from .iconos import renglones
 from .placas_widget import _f, _Lienzo, girar_permitido
 
 
@@ -283,8 +284,8 @@ class TandaDialog(QDialog):
             if len(self.cases) > 1:
                 sueltas = sum(1 for c in self.cases for p in T.armar([c], None, girar_permitido()).placas)
                 texto += f". Cortando cada case aparte serían {sueltas}."
-            self.lbl.setText("\n".join([texto] + [f"⚠ {a}" for a in t.avisos[:6]]
-                                       + ([f"… y {len(t.avisos) - 6} avisos más"] if len(t.avisos) > 6 else [])))
+            self.lbl.setText(renglones([texto], t.avisos[:6])
+                             + (f"<br>… y {len(t.avisos) - 6} avisos más" if len(t.avisos) > 6 else ""))
         else:
             self.lbl.setText(error or "Agregá los cases que vas a cortar juntos.")
 

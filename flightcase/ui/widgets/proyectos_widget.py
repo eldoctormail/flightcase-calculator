@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .iconos import renglones
 from ...taller import proyectos as P
 
 ICONO = QSize(216, 162)
@@ -131,6 +132,7 @@ class ProyectosDialog(QDialog):
         fila = QHBoxLayout()
         self.buscar = QLineEdit()
         self.buscar.setPlaceholderText("Buscar por nombre, carpeta, medidas o material…")
+        self.buscar.setObjectName("buscarCases")
         self.buscar.setClearButtonEnabled(True)
         self.buscar.textChanged.connect(self._filtrar)
         fila.addWidget(self.buscar, 1)
@@ -252,7 +254,7 @@ class ProyectosDialog(QDialog):
                 lineas[0] += "  (abierto)"
             it = QListWidgetItem("\n".join(lineas))
             it.setData(_RUTA, info.ruta)
-            it.setToolTip(f"{info.ruta}\n{info.material}" + (f"\n⚠ {info.error}" if info.error else ""))
+            it.setToolTip(renglones([info.ruta, info.material], [info.error] if info.error else []))
             it.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
             png = P.miniatura_al_dia(info.ruta)
             if png:

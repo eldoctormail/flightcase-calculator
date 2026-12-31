@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .iconos import SIGNOS, icono
 from ...taller import catalogo as C
 
 TODAS = ""
@@ -130,12 +131,12 @@ class CatalogoDialog(QDialog):
 
         botones = QHBoxLayout()
         for texto, slot, ayuda_b in (
-                ("+ Nuevo", self.nuevo, "Artículo nuevo en la categoría elegida"),
+                ("Nuevo", self.nuevo, "Artículo nuevo en la categoría elegida"),
                 ("Duplicar", self.duplicar, "Copia del artículo elegido, para cargar uno parecido de otro proveedor"),
-                ("− Quitar", self.quitar, "Saca los artículos elegidos de las listas"),
+                ("Quitar", self.quitar, "Saca los artículos elegidos de las listas"),
                 ("Restaurar original", self.restaurar, "Vuelve los artículos elegidos a como vienen con la app"),
                 ("Recuperar quitados…", self.recuperar_quitados, "Vuelve a poner los artículos de la app que quitaste"),
-                ("Modelos 3D ▾", (
+                ("Modelos 3D", (
                     ("Cargar uno para el artículo elegido…", self.modelo_3d),
                     ("Cargar varios juntos, por código…", self.modelos_3d),
                     ("Abrir la página del fabricante", self.abrir_pagina)),
@@ -146,11 +147,14 @@ class CatalogoDialog(QDialog):
                 ("Importar planilla…", self.importar, "Agrega o actualiza artículos desde un CSV (por ref)"),
                 ("Exportar planilla…", self.exportar, "Guarda en un CSV los artículos que se ven en la tabla")):
             b = QPushButton(texto)
+            if texto in SIGNOS:
+                b.setIcon(icono(SIGNOS[texto]))
             b.setToolTip(ayuda_b)
             if isinstance(slot, tuple):
                 menu = QMenu(b)
                 for nombre, accion in slot:
                     menu.addAction(nombre, lambda s=accion: s())
+                b.setProperty("conMenu", "1")
                 b.setMenu(menu)
             else:
                 b.clicked.connect(lambda _=False, s=slot: s())

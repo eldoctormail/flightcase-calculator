@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .iconos import SIGNOS, icono
 from ...taller import biblioteca as B
 
 COLUMNAS = [("Nombre", "nombre"), ("Categoría", "categoria"), ("Ancho", "ancho"), ("Fondo", "fondo"),
@@ -86,9 +87,11 @@ class BibliotecaDialog(QDialog):
         raiz.addWidget(self.tabla, 1)
 
         botones = QHBoxLayout()
-        for texto, slot in (("+ Nuevo", self.nuevo), ("− Quitar", self.quitar),
+        for texto, slot in (("Nuevo", self.nuevo), ("Quitar", self.quitar),
                             ("Importar planilla…", self.importar), ("Exportar planilla…", self.exportar)):
             b = QPushButton(texto)
+            if texto in SIGNOS:
+                b.setIcon(icono(SIGNOS[texto]))
             b.clicked.connect(slot)
             botones.addWidget(b)
         botones.addStretch(1)
