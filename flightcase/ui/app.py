@@ -20,6 +20,7 @@ from . import letra
 from .idioma import poner_castellano
 from .theme import TAMANOS_LETRA
 from .widgets import TallerWidget
+from .widgets.iconos import aviso
 
 TITULO = "LBD Flightcase Maker"
 MAX_RECIENTES = 8
@@ -128,7 +129,7 @@ class FlightCaseMainWindow(QMainWindow):
             return False
         if t.guardar(t.ruta, automatico=True):
             return True
-        self.lbl_autoguardado.setText("⚠ No se pudo autoguardar (¿el archivo está abierto en otro programa?)")
+        self.lbl_autoguardado.setText(aviso("No se pudo autoguardar (¿el archivo está abierto en otro programa?)"))
         return False
 
     def copiar_para_recuperar(self) -> bool:
@@ -563,7 +564,7 @@ class FlightCaseMainWindow(QMainWindow):
     def _actualizar(self) -> None:
         self.setWindowTitle(f"{TITULO} — {self._nombre()}")
         self.accion_versiones.setEnabled(bool(self.taller_widget.ruta))
-        if not self.lbl_autoguardado.text().startswith(("Guardado automáticamente", "⚠")) or not self.taller_widget.ruta:
+        if not self.lbl_autoguardado.text().startswith(("Guardado automáticamente", "<img")) or not self.taller_widget.ruta:
             self._mostrar_autoguardado()
         self._estado_taller(self.taller_widget.resultado)
 
@@ -571,7 +572,7 @@ class FlightCaseMainWindow(QMainWindow):
         if res is None:
             return
         v = res.valores
-        avisos = f" | ⚠ {len(res.avisos)} aviso{'s' if len(res.avisos) != 1 else ''}" if res.avisos else ""
+        avisos = f" | {len(res.avisos)} aviso{'s' if len(res.avisos) != 1 else ''}" if res.avisos else ""
         self.status_bar.showMessage(
             f"{self._nombre()} | Exterior: {v['ext_ancho']:.0f}×{v['ext_prof']:.0f}×{v['ext_alto']:.0f} mm | "
             f"{len(res.paneles)} paneles | {v['placa_material']}{avisos}")

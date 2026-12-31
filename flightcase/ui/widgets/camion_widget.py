@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...taller import camion as C
+from .iconos import renglones
 from .tanda_widget import _llenar, _tabla
 
 NUEVO = C.Vehiculo("Mi vehículo", 3000, 1700, 1700)
@@ -293,14 +294,14 @@ class CamionDialog(QDialog):
         if c is None:
             self.lbl.setText("Medí la caja del vehículo por dentro y agregá los cases.")
             return
-        t = [C.resumen(c)]
+        no_van = []
         if c.afuera:
             motivos = {}
             for b, m in c.afuera:
                 motivos.setdefault((b.nombre, m), []).append(b)
-            t += [f"⚠ No {'entra' if len(v) == 1 else 'entran'}: {nom}" + (f" ({len(v)})" if len(v) > 1 else "") + f", {m}."
+            no_van = [f"No {'entra' if len(v) == 1 else 'entran'}: {nom}" + (f" ({len(v)})" if len(v) > 1 else "") + f", {m}."
                   for (nom, m), v in list(motivos.items())[:5]]
-        self.lbl.setText("\n".join(t + [f"⚠ {a}" for a in c.avisos]))
+        self.lbl.setText(renglones(C.resumen(c).split("\n"), no_van + list(c.avisos)))
 
     def _ver_paso(self, n: int) -> None:
         self.plano.hasta = n

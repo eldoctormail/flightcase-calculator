@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton,
                                QToolButton, QVBoxLayout, QWidget)
 
+from .iconos import icono
 from ...taller.piezas import COLORES_NOMBRE, color_hex
 
 OTRO_COLOR = "Otro color…"
@@ -39,7 +40,7 @@ class PanelPieza(QFrame):
         self.lbl_titulo.setObjectName("tituloSeccion")
         arriba.addWidget(self.lbl_titulo, 1)
         self.btn_cerrar = QToolButton()
-        self.btn_cerrar.setText("✕")
+        self.btn_cerrar.setIcon(icono("x"))
         self.btn_cerrar.setToolTip("Cerrar (Esc)")
         self.btn_cerrar.clicked.connect(self.cerrado.emit)
         arriba.addWidget(self.btn_cerrar)

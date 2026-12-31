@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from ..letra import pixeles
 from .flujo import Flujo
+from .iconos import aviso, pintar
 from ...taller import herrajes_auto as ha
 from ...taller import herrajes_manuales as hm
 from ...taller.modelo import ResultadoTaller, catalogo_actual, fmt
@@ -58,6 +59,7 @@ C_MANUAL = QColor("#1f5fbf")
 C_SEL = QColor("#e67e22")
 C_GUIA = QColor("#d6336c")
 C_COTA = QColor("#1f5fbf")
+C_ROJO = "#b03a2e"             # lo que tiene avisos
 
 
 def _num(minimo: float, maximo: float, decimales: int = 1, sufijo: str = " mm") -> QDoubleSpinBox:
@@ -264,9 +266,21 @@ class Lienzo2D(QWidget):
                 p.setPen(QPen(color, 1.6 if elegido else 1, Qt.DashLine))
                 p.drawRect(r)
         if elegido or f["quitado"] or f["movido"] or f.get("aviso"):
-            p.setPen(QColor("#b03a2e") if f.get("aviso") else color)
-            txt = ("⚠ " if f.get("aviso") else "") + f["nombre"] + (" (eliminado)" if f["quitado"] else "")
-            p.drawText(QRectF(r.left() - 80, r.top() - 17, r.width() + 160, 16), Qt.AlignHCenter | Qt.AlignBottom, txt)
+            p.setPen(QColor(C_ROJO) if f.get("aviso") else color)
+            txt = f["nombre"] + (" (eliminado)" if f["quitado"] else "")
+            self._rotulo(p, QRectF(r.left() - 80, r.top() - 17, r.width() + 160, 16), txt, bool(f.get("aviso")))
+
+    @staticmethod
+    def _rotulo(p: QPainter, r: QRectF, txt: str, con_aviso: bool) -> None:
+        """Nombre del herraje, centrado abajo del rectángulo y con el triángulo adelante si tiene avisos."""
+        if con_aviso:
+            fm = p.fontMetrics()
+            lado = float(fm.ascent())
+            ancho = fm.horizontalAdvance(txt)
+            x = r.center().x() - (ancho + lado + 3) / 2
+            pintar(p, "alert-triangle", QRectF(x, r.bottom() - fm.descent() - lado + 1, lado, lado), C_ROJO)
+            r = QRectF(x + lado + 3, r.top(), ancho + 2, r.height())
+        p.drawText(r, Qt.AlignHCenter | Qt.AlignBottom, txt)
 
     def _forma(self, p: QPainter, f: Dict[str, Any], color: QColor, manual: bool) -> None:
         r = self._rect(f["rect"])
@@ -303,15 +317,15 @@ class Lienzo2D(QWidget):
             for a in f.get("agujeros", []):
                 p.setPen(QPen(color, 1))
                 p.drawEllipse(self._rect(a))
-            p.setPen(color if not f.get("aviso") else QColor("#b03a2e"))
-            txt = ("⚠ " if f.get("aviso") else "") + f["nombre"]
+            p.setPen(color if not f.get("aviso") else QColor(C_ROJO))
+            txt, con_aviso = f["nombre"], bool(f.get("aviso"))
             if forma == "conector":     # van pegados: el nombre corto y que no pise al de al lado
-                txt = ("⚠ " if f.get("aviso") else "") + f["nombre"].split(" ")[0].rstrip(",")
+                txt = f["nombre"].split(" ")[0].rstrip(",")
                 ancho = r.width() + 4
-                txt = p.fontMetrics().elidedText(txt, Qt.ElideRight, int(ancho))
-                p.drawText(QRectF(r.left() - 2, r.top() - 17, ancho, 16), Qt.AlignHCenter | Qt.AlignBottom, txt)
+                txt = p.fontMetrics().elidedText(txt, Qt.ElideRight, int(ancho - (p.fontMetrics().ascent() + 3 if con_aviso else 0)))
+                self._rotulo(p, QRectF(r.left() - 2, r.top() - 17, ancho, 16), txt, con_aviso)
                 return
-            p.drawText(QRectF(r.left() - 60, r.top() - 17, r.width() + 120, 16), Qt.AlignHCenter | Qt.AlignBottom, txt)
+            self._rotulo(p, QRectF(r.left() - 60, r.top() - 17, r.width() + 120, 16), txt, con_aviso)
 
     def _cotas(self, p: QPainter, f: Dict[str, Any]) -> None:
         """Distancias del centro a los bordes izquierdo y de abajo, y a la junta más cercana."""
@@ -939,7 +953,7 @@ class HerrajesManualesWidget(QWidget):
         txt = " · ".join(partes)
         avisos = self.res.valores["herrajes_auto"].avisos.get(a.id, [])
         if avisos:
-            txt += "<br><span style='color:#b03a2e'>⚠ " + "<br>⚠ ".join(avisos) + "</span>"
+            txt += f"<br><span style='color:{C_ROJO}'>" + "<br>".join(aviso(a, C_ROJO) for a in avisos) + "</span>"
         return txt
 
     def _texto_info(self, f: hm.Fila, col, x: float, y: float) -> str:
@@ -958,7 +972,7 @@ class HerrajesManualesWidget(QWidget):
             partes.append(f"en {nombre}: {fmt(round(col.px, 1))}, {fmt(round(col.py, 1))} desde su esquina")
         txt = " · ".join(partes)
         if col is not None and col.avisos:
-            txt += "<br><span style='color:#b03a2e'>⚠ " + "<br>⚠ ".join(col.avisos) + "</span>"
+            txt += f"<br><span style='color:{C_ROJO}'>" + "<br>".join(aviso(a, C_ROJO) for a in col.avisos) + "</span>"
         return txt
 
     def _fila(self) -> Optional[hm.Fila]:

@@ -39,6 +39,7 @@ from OpenGL import GL, GLU
 from ...taller.malla import DimensionCallout3D, Point3D, PolygonFace3D, WireframeMesh3D
 from ..letra import letra
 from ..theme import COLORS, FONDO_3D, REALISTA, REALISTA_METAL
+from .iconos import pintar
 
 
 class Schema3DCanvas(QOpenGLWidget):
@@ -1300,4 +1301,5 @@ class Schema3DCanvas(QOpenGLWidget):
             sel_text = ", ".join(sorted(lbl for lbl in self.highlighted_labels)) if self.highlighted_labels else f"Divisor #{list(self.highlighted_wall_indices)[0] + 1}"
             painter.setFont(letra(12, True))
             painter.setPen(QColor(COLORS.get("highlight_edge", "#fde047")))
-            painter.drawText(12, 38, f"★ Resaltado: {sel_text}")
+            pintar(painter, "star-filled", QRectF(12, 26, 14, 14), COLORS.get("highlight_edge", "#fde047"))
+            painter.drawText(30, 38, f"Resaltado: {sel_text}")

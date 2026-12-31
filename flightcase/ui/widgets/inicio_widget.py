@@ -4,6 +4,7 @@ elegido a la derecha. También lleva a «Mis cases», a abrir un archivo o a seg
 
 from __future__ import annotations
 
+from html import escape
 import os
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -17,6 +18,7 @@ from ...taller import estilos as _estilos
 from ...taller import familias as _familias
 from ...taller.estilos import Estilo
 from .barra_3d import _icono
+from .iconos import C_PROPIO, html, icono
 from .flujo import Flujo
 
 COLUMNAS = 3
@@ -76,7 +78,8 @@ class Tarjeta(QFrame):
         self.marca.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.marca.setFixedSize(22, 22)
         self.marca.hide()
-        t = QLabel(titulo)
+        propio = isinstance(valor, Estilo) and valor.propio
+        t = QLabel(f"{html('star-filled', C_PROPIO, 13)}&nbsp;{escape(titulo)}" if propio else titulo)
         t.setObjectName("tituloTarjeta")
         t.setWordWrap(True)
         lay.addWidget(t)
@@ -94,7 +97,10 @@ class Tarjeta(QFrame):
             flujo = Flujo(caja)
             caja.setContentsMargins(10, 4, 10, 0)
             for e in self.variantes:
-                c = QPushButton(("★ " if e.propio else "") + _familias.nombre_corto(e))
+                c = QPushButton(_familias.nombre_corto(e))
+                if e.propio:
+                    c.setIcon(icono("star-filled", C_PROPIO, C_PROPIO))
+                    c.setIconSize(QSize(12, 12))
                 c.setObjectName("chipEstilo")
                 c.setCheckable(True)
                 c.setToolTip(f"<b>{e.nombre}</b><br>{e.descripcion}")
@@ -196,13 +202,13 @@ class PantallaInicio(QDialog):
         lay.addWidget(marca)
         lay.addSpacing(18)
         self.botones_nav: Dict[str, QToolButton] = {}
-        for clave, texto, icono in (("nuevo", "Proyecto nuevo", "file-plus"), ("proyectos", "Mis cases…", "folder"),
+        for clave, texto, dibujo in (("nuevo", "Proyecto nuevo", "file-plus"), ("proyectos", "Mis cases…", "folder"),
                                     ("abrir", "Abrir archivo…", "folder-open"),
                                     ("asistente", "Asistente…", "wand")):
             b = QToolButton()
             b.setObjectName("botonNavInicio")
             b.setText(texto)
-            b.setIcon(_icono(icono))
+            b.setIcon(_icono(dibujo))
             b.setIconSize(QSize(16, 16))
             b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -273,12 +279,12 @@ class PantallaInicio(QDialog):
         self.grupo_pestanas = QButtonGroup(self)
         self.paginas = QStackedWidget()
         self.botones_pestana: Dict[str, QPushButton] = {}
-        for i, (clave, texto, icono) in enumerate((("familias", "Estilos de case", "sparkles"),
+        for i, (clave, texto, dibujo) in enumerate((("familias", "Estilos de case", "sparkles"),
                                                    ("todos", "Todos los estilos", "layout-grid"),
                                                    ("plantillas", "Plantillas", "template"))):
             b = QPushButton(texto)
             b.setObjectName("pestanaInicio")
-            b.setIcon(_icono(icono))
+            b.setIcon(_icono(dibujo))
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, k=i: self.paginas.setCurrentIndex(k))
             self.grupo_pestanas.addButton(b)
@@ -300,7 +306,7 @@ class PantallaInicio(QDialog):
         if clave == "familias":
             items = [(f.nombre, f.descripcion, f, f.estilos) for f in self.familias]
         elif clave == "todos":
-            items = [(("★ " if e.propio else "") + e.nombre, e.descripcion, e, None) for e in self.lista_estilos]
+            items = [(e.nombre, e.descripcion, e, None) for e in self.lista_estilos]
         else:
             items = [(os.path.splitext(os.path.basename(r))[0], self._texto_plantilla(r), r, None)
                      for r in self._recientes[:24]]
@@ -375,14 +381,14 @@ class PantallaInicio(QDialog):
         lay.addSpacing(8)
         lay.addWidget(linea)
         lay.addSpacing(6)
-        for icono, titulo, texto in (
+        for dibujo, titulo, texto in (
                 ("cube", "Diseño 3D al detalle", "Cada placa, perfil y herraje, al día mientras cambiás las medidas."),
                 ("scissors", "Listo para el taller", "Lista de cortes, DXF por placa y planos del mismo modelo."),
                 ("bolt", "Empezás más rápido", "Partís de un estilo o de un case tuyo, no de cero.")):
             fila = QHBoxLayout()
             fila.setSpacing(10)
             ic = QLabel()
-            ic.setPixmap(_icono(icono).pixmap(16, 16))
+            ic.setPixmap(_icono(dibujo).pixmap(16, 16))
             ic.setAlignment(Qt.AlignmentFlag.AlignTop)
             fila.addWidget(ic)
             col = QVBoxLayout()

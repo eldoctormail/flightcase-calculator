@@ -97,6 +97,7 @@ QToolButton#botonConfig {
   border: 1px solid #26334f;
   border-radius: 5px;
   padding: 2px 6px;
+  padding-right: 22px;
   margin-bottom: 3px;
 }
 
@@ -106,7 +107,12 @@ QToolButton#botonConfig:hover {
 }
 
 QToolButton#botonConfig::menu-indicator {
-  image: none;
+  image: url("@DIBUJOS@/flecha-abajo.png");
+  subcontrol-origin: padding;
+  subcontrol-position: right center;
+  right: 6px;
+  width: 11px;
+  height: 7px;
 }
 
 QLabel#nota {
@@ -202,8 +208,17 @@ QPushButton#principal:hover, QPushButton[accent="1"]:hover {
   background-color: #3b82f6;
 }
 
-QPushButton#principal::menu-indicator {
-  image: none;
+QPushButton[conMenu="1"] {
+  padding-right: 28px;
+}
+
+QPushButton::menu-indicator {
+  image: url("@DIBUJOS@/flecha-abajo.png");
+  subcontrol-origin: padding;
+  subcontrol-position: right center;
+  right: 9px;
+  width: 11px;
+  height: 7px;
 }
 
 QPushButton#verTodo {
@@ -260,14 +275,25 @@ QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-butto
 
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
   image: url("@DIBUJOS@/flecha-arriba.png");
-  width: 9px;
-  height: 6px;
+  width: 11px;
+  height: 7px;
 }
 
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
   image: url("@DIBUJOS@/flecha-abajo.png");
-  width: 9px;
-  height: 6px;
+  width: 11px;
+  height: 7px;
+}
+
+QLineEdit#buscador, QLineEdit#buscarCases {
+  lineedit-clear-button-icon: url("@DIBUJOS@/limpiar.png");
+}
+
+QMessageBox {
+  messagebox-information-icon: url("@DIBUJOS@/mensaje-info.png");
+  messagebox-question-icon: url("@DIBUJOS@/mensaje-pregunta.png");
+  messagebox-warning-icon: url("@DIBUJOS@/mensaje-aviso.png");
+  messagebox-critical-icon: url("@DIBUJOS@/mensaje-error.png");
 }
 
 /* Lista desplegable debajo del combo: el modo «popup» de Qt con hoja de estilos se abre
@@ -284,8 +310,8 @@ QComboBox::drop-down {
 
 QComboBox::down-arrow {
   image: url("@DIBUJOS@/flecha-abajo.png");
-  width: 9px;
-  height: 6px;
+  width: 11px;
+  height: 7px;
 }
 
 QComboBox::down-arrow:disabled {
@@ -591,6 +617,14 @@ QFrame#barra3d QToolButton {
   border: 1px solid transparent;
   border-radius: 5px;
   padding: 3px;
+}
+
+QFrame#barra3d QToolButton::menu-indicator {
+  image: url("@DIBUJOS@/flecha-abajo.png");
+  subcontrol-origin: padding;
+  subcontrol-position: right bottom;
+  width: 8px;
+  height: 5px;
 }
 
 QFrame#barra3d QToolButton:hover {

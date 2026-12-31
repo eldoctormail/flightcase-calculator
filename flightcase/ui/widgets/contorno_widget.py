@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...paths import user_data_dir
+from .iconos import aviso
 from ...taller import contorno_foto as F
 
 PROPIA = "Otra medida"
@@ -308,8 +309,8 @@ class ContornoDialog(QDialog):
             t += ". Sin corregir: cuanto más alto es el equipo, más grande sale. Cargá su lado largo medido"
         t += ". La holgura de la espuma se suma después, en el case."
         if self._toca:
-            t += ("<br><span style='color:#f0b44c'>⚠ El equipo llega al borde de la hoja: puede faltar una parte. Usá una "
-                  "hoja más grande.</span>")
+            t += ("<br><span style='color:#f0b44c'>" + aviso("El equipo llega al borde de la hoja: puede faltar una parte. Usá una "
+                  "hoja más grande.") + "</span>")
         self.lbl.setText(t)
 
     def guardar(self, ruta: Optional[str] = None) -> Optional[str]:
