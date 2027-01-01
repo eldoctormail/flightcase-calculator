@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QVBoxLayout,
@@ -71,6 +72,18 @@ def _num(minimo: float, maximo: float, decimales: int = 1, sufijo: str = " mm") 
     return w
 
 
+MEDIR_DESDE = (("centro", "Centro"), ("herraje", "Borde del herraje"), ("calado", "Borde del calado"))
+
+
+def punto_medido(f: Dict[str, Any], desde: str) -> Tuple[float, float]:
+    """El punto del herraje que se acota: su centro, o la esquina de abajo a la izquierda de la pieza o de su
+    calado (si no lleva calado, la de la pieza)."""
+    rects = [f["rect"]]
+    if desde == "calado":
+        rects = [q["rect"] for q in f.get("partes", []) if q["forma"] == "calado"] + f.get("calados", []) or rects
+    return (f["x"], f["y"]) if desde == "centro" else (min(r[0] for r in rects), min(r[1] for r in rects))
+
+
 class Lienzo2D(QWidget):
     """Dibujo de una cara: paneles, aluminio, juntas, herrajes automáticos (gris; verde si se movieron) y a mano (azul).
 
@@ -83,6 +96,7 @@ class Lienzo2D(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self.desde = "centro"       # qué punto del herraje se acota (MEDIR_DESDE)
         self.setMinimumSize(320, 240)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -244,6 +258,7 @@ class Lienzo2D(QWidget):
         return dict(f, x=self._mov[0], y=self._mov[1], rect=mover(r),
                     lineas=[[(a + dx, b + dy) for a, b in l] for l in f.get("lineas", [])],
                     agujeros=[mover(a) for a in f.get("agujeros", [])],
+                    calados=[mover(a) for a in f.get("calados", [])],
                     interior=[(mover(q), rad) for q, rad in f.get("interior", [])])
 
     def _automatico(self, p: QPainter, f: Dict[str, Any], color: QColor) -> None:
@@ -328,9 +343,10 @@ class Lienzo2D(QWidget):
             self._rotulo(p, QRectF(r.left() - 60, r.top() - 17, r.width() + 120, 16), txt, con_aviso)
 
     def _cotas(self, p: QPainter, f: Dict[str, Any]) -> None:
-        """Distancias del centro a los bordes izquierdo y de abajo, y a la junta más cercana."""
+        """Distancias a los bordes izquierdo y de abajo (del centro, o de la esquina elegida en «Medir desde»),
+        y del centro a la junta más cercana."""
         c = self.cara
-        x, y = f["x"], f["y"]
+        x, y = punto_medido(f, self.desde)
         p.setPen(QPen(C_COTA, 1))
         a, b = self.a_pantalla(0, y), self.a_pantalla(x, y)
         p.drawLine(a, b)
@@ -338,6 +354,7 @@ class Lienzo2D(QWidget):
         a, b = self.a_pantalla(x, 0), self.a_pantalla(x, y)
         p.drawLine(a, b)
         p.drawText(QPointF(a.x() + 4, (a.y() + b.y()) / 2), fmt(round(y, 1)))
+        x, y = f["x"], f["y"]
         d = distancia_junta(c, x, y)
         if d is not None and f["forma"] != "junta" and not f.get("eje"):
             dist, (jx, jy) = d
@@ -653,8 +670,14 @@ class HerrajesManualesWidget(QWidget):
 
         f2 = QHBoxLayout()
         self.sp_x, self.sp_y = _num(-10000, 10000), _num(-10000, 10000)
-        self.sp_x.setToolTip("Centro, desde el borde izquierdo de la cara vista desde afuera")
-        self.sp_y.setToolTip("Centro, desde el borde de abajo de la cara vista desde afuera")
+        self.sp_x.setToolTip("Desde el borde izquierdo de la cara, vista desde afuera, hasta lo que dice «Medir desde»")
+        self.sp_y.setToolTip("Desde el borde de abajo de la cara, vista desde afuera, hasta lo que dice «Medir desde»")
+        self.cmb_desde = QComboBox()
+        for clave, texto in MEDIR_DESDE:
+            self.cmb_desde.addItem(texto, clave)
+        self.cmb_desde.setToolTip("Qué punto del herraje ubican X e Y: su centro, o el borde izquierdo y el de abajo "
+                                  "de la pieza o de su calado")
+        self.cmb_desde.currentIndexChanged.connect(self._desde_elegido)
         self.cmb_giro = QComboBox()
         self.cmb_giro.addItems(["0°", "90°", "180°", "270°"])
         self.chk_espejo = QCheckBox("Volteado")
@@ -665,7 +688,7 @@ class HerrajesManualesWidget(QWidget):
         self.cmb_modo.addItems(["placa", "grabado"])
         self.cmb_modo.setToolTip("Logo: placa remachada o grabado sobre la madera (capa GRABADO del DXF)")
         f2b = QHBoxLayout()      # en dos filas, así entra en una pantalla de notebook
-        for fila, etiqueta, w in ((f2, "X", self.sp_x), (f2, "Y", self.sp_y), (f2, "Giro", self.cmb_giro),
+        for fila, etiqueta, w in ((f2, "Medir desde", self.cmb_desde), (f2, "X", self.sp_x), (f2, "Y", self.sp_y), (f2, "Giro", self.cmb_giro),
                                   (f2, "", self.chk_espejo), (f2b, "Ancho", self.sp_ancho), (f2b, "Alto", self.sp_alto),
                                   (f2b, "", self.cmb_modo)):
             if etiqueta:
@@ -703,6 +726,19 @@ class HerrajesManualesWidget(QWidget):
             b.clicked.connect(slot)
             f3.addWidget(b)
             self.botones[clave] = b
+        self.btn_alinear = QPushButton("Alinear")
+        self.btn_alinear.setToolTip("Centra el herraje elegido en su placa, lo pone a la altura de otro o reparte "
+                                    "parejo los de su clase")
+        self.menu_alinear = QMenu(self.btn_alinear)
+        self.menu_alinear.aboutToShow.connect(self._llenar_alinear)
+        self.btn_alinear.setMenu(self.menu_alinear)
+        f2b.insertWidget(f2b.count() - 1, self.btn_alinear)
+        self.btn_espejar_cara = QPushButton("Espejar la cara entera")
+        self.btn_espejar_cara.setToolTip("Deja la cara de enfrente igual a ésta, simétrica: los herrajes a mano que "
+                                         "tenga se reemplazan por los de ésta, y los de la app se corren o eliminan "
+                                         "igual que sus pares. Se puede deshacer")
+        self.btn_espejar_cara.clicked.connect(self.espejar_cara)
+        f2b.insertWidget(f2b.count() - 1, self.btn_espejar_cara)
         self.chk_iman = QCheckBox("Imán")
         self.chk_iman.setChecked(True)
         self.chk_iman.setToolTip("Al arrastrar, se pega a la junta de cierre, al aluminio, a los ejes de la cara y a "
@@ -846,7 +882,14 @@ class HerrajesManualesWidget(QWidget):
                         agujeros.append(r)
                     else:       # calado del conector, dentro de su brida
                         interior.append((r, k.radio))
-            out.append(dict(idx=col.indice, x=col.x, y=col.y, rect=col.rect_vista, forma=col.forma,
+            calados = []
+            for k in col.calados:
+                pc = None if k.tipo.startswith("agujero") else c.panel(k.panel)
+                if pc is not None:
+                    a = c.a_vista(*c.panel_a_cara(pc, k.cx - k.ancho / 2, k.cy - k.alto / 2))
+                    b = c.a_vista(*c.panel_a_cara(pc, k.cx + k.ancho / 2, k.cy + k.alto / 2))
+                    calados.append((min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])))
+            out.append(dict(idx=col.indice, x=col.x, y=col.y, rect=col.rect_vista, forma=col.forma, calados=calados,
                             lineas=col.lineas, nombre=col.nombre, aviso=" ".join(col.avisos), agujeros=agujeros,
                             interior=interior,
                             radio=float(col.datos.get("radio", 0)) if col.forma == "calado" else 0))
@@ -862,10 +905,26 @@ class HerrajesManualesWidget(QWidget):
             self.lienzo.set_datos(None, [], [], -1)
         else:
             self.lienzo.set_datos(c, self._formas_auto(c), self._formas_manuales(c), self.sel, self._automaticos(c))
+        enfrente = self.caras.get(hm.opuesta(c.id) or "") if c is not None else None
+        self.btn_espejar_cara.setEnabled(enfrente is not None)
+        self._mostrar_seleccion()
+
+    def _corrimiento(self) -> Tuple[float, float]:
+        """De lo que muestran X e Y al centro del herraje elegido."""
+        f = self.lienzo._item(self.sel)
+        if f is None:
+            return 0.0, 0.0
+        x, y = punto_medido(f, self.cmb_desde.currentData())
+        return f["x"] - x, f["y"] - y
+
+    def _desde_elegido(self, _i: int = 0) -> None:
+        self.lienzo.desde = self.cmb_desde.currentData()
+        self.lienzo.update()
         self._mostrar_seleccion()
 
     def _mostrar_seleccion(self) -> None:
         f, a = self._fila(), self._auto()
+        self.btn_alinear.setEnabled(f is not None or (a is not None and not a.quitado))
         for w in (self.sp_x, self.sp_y, self.cmb_giro, self.chk_espejo, self.sp_ancho, self.sp_alto, self.cmb_modo):
             w.blockSignals(True)
         try:
@@ -889,8 +948,9 @@ class HerrajesManualesWidget(QWidget):
                     + (f" En esta cara hay {n} a mano." if n else ""))
                 return
             x, y = (col.x, col.y) if col is not None else (f.x, f.y)
-            self.sp_x.setValue(x)
-            self.sp_y.setValue(y)
+            cx, cy = self._corrimiento()
+            self.sp_x.setValue(x - cx)
+            self.sp_y.setValue(y - cy)
             self.cmb_giro.setCurrentIndex(f.giro // 90)
             self.chk_espejo.setChecked(f.espejo)
             self.sp_ancho.setValue(f.ancho if f.ancho else (col.ancho if col is not None and f.giro % 180 == 0 else
@@ -919,8 +979,9 @@ class HerrajesManualesWidget(QWidget):
         if p is None:
             return
         x, y = ha.en_vista(c, p, a)
-        self.sp_x.setValue(x)
-        self.sp_y.setValue(y)
+        cx, cy = self._corrimiento()
+        self.sp_x.setValue(x - cx)
+        self.sp_y.setValue(y - cy)
         eje = self._eje_vista(c, a)
         self.sp_x.setEnabled(not a.quitado and eje != "y")
         self.sp_y.setEnabled(not a.quitado and eje != "x")
@@ -1028,21 +1089,108 @@ class HerrajesManualesWidget(QWidget):
             self.lbl_info.setText(self._texto_info(f, None, x, y))
 
     def _movido(self, idx: Any, x: float, y: float) -> None:
+        if self._auto(idx) is not None or 0 <= idx < len(self.filas):
+            self.sel = idx
+            self._mover(idx, x, y)
+            self._emitir()
+
+    def _mover(self, idx: Any, x: float, y: float) -> None:
         a = self._auto(idx)
         if a is not None:
             c = self.cara_actual()
-            self.sel = idx
             self._cambiar_auto(ha.cambio_para(c, c.panel(a.panel), a, x, y))
-            self._emitir()
-            return
-        if 0 <= idx < len(self.filas):
-            self.sel = idx
+        else:
             self.filas[idx] = replace(self.filas[idx], x=round(x, 2), y=round(y, 2))
-            self._emitir()
+
+    # --------------------------------------------------- alinear y espejar todo
+    def _de_la_cara(self) -> List[Dict[str, Any]]:
+        """Los herrajes de la cara actual, a mano y de la app (sin los eliminados)."""
+        return [f for f in self.lienzo.autos + self.lienzo.manuales if not f.get("quitado")]
+
+    def _clase(self, idx: Any) -> str:
+        a = self._auto(idx)
+        if a is not None:
+            return "cierre" if a.tipo == "cierre_acceso" else a.tipo
+        col = self._colocado(idx)
+        return col.categoria if col is not None and col.categoria not in ("", "otro") else f"fila:{self.filas[idx].ref}"
+
+    def iguales(self) -> List[Dict[str, Any]]:
+        """Los herrajes de esta cara de la misma clase que el elegido."""
+        if not self.elegido:
+            return []
+        clase = self._clase(self.sel)
+        return [f for f in self._de_la_cara() if self._clase(f["idx"]) == clase]
+
+    def _llenar_alinear(self) -> None:
+        m = self.menu_alinear
+        m.clear()
+        for eje, texto in (("x", "Centrar en la placa, a lo ancho"), ("y", "Centrar en la placa, a lo alto")):
+            m.addAction(texto, lambda e=eje: self.centrar(e))
+        otros = [f for f in self._de_la_cara() if f["idx"] != self.sel]
+        for eje, texto in (("y", "A la misma altura que"), ("x", "En la misma vertical que")):
+            sub = m.addMenu(texto)
+            sub.setEnabled(bool(otros))
+            for f in otros:
+                sub.addAction(f"{f['nombre']} ({fmt(round(f['x'], 1))}; {fmt(round(f['y'], 1))})",
+                              lambda e=eje, i=f["idx"]: self.alinear_con(i, e))
+        n = len(self.iguales())
+        for eje, texto in (("x", "a lo ancho"), ("y", "a lo alto")):
+            a = m.addAction(f"Repartir parejo {texto} los {n} de su clase" if n > 2 else f"Repartir parejo {texto}",
+                            lambda e=eje: self.repartir(e))
+            a.setEnabled(n > 2)
+            a.setToolTip("Los de las puntas quedan donde están y los del medio se reparten con la misma distancia")
+
+    def centrar(self, eje: str) -> None:
+        """Lleva el herraje elegido al medio de su placa ("x": a lo ancho, "y": a lo alto)."""
+        c, f = self.cara_actual(), self.lienzo._item(self.sel)
+        if c is None or f is None:
+            return
+        a = self._auto()
+        p = c.panel(a.panel) if a is not None else c.panel_en(*c.a_cara(f["x"], f["y"]))
+        r = c.rect_a_vista(c.rect_panel(p)) if p is not None else (0, 0, c.ancho, c.alto)
+        medio = ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
+        self._movido(self.sel, medio[0] if eje == "x" else f["x"], medio[1] if eje == "y" else f["y"])
+
+    def alinear_con(self, idx: Any, eje: str) -> None:
+        """Pone el herraje elegido a la altura de otro (eje "y") o en su misma vertical (eje "x")."""
+        f, g = self.lienzo._item(self.sel), self.lienzo._item(idx)
+        if f is not None and g is not None:
+            self._movido(self.sel, g["x"] if eje == "x" else f["x"], g["y"] if eje == "y" else f["y"])
+
+    def repartir(self, eje: str) -> None:
+        """Reparte parejo los de la misma clase que el elegido, entre los dos de las puntas."""
+        fs = sorted(self.iguales(), key=lambda f: f[eje])
+        if len(fs) < 3:
+            return
+        v0, paso = fs[0][eje], (fs[-1][eje] - fs[0][eje]) / (len(fs) - 1)
+        for i, f in enumerate(fs[1:-1], 1):
+            v = v0 + paso * i
+            self._mover(f["idx"], v if eje == "x" else f["x"], v if eje == "y" else f["y"])
+        self._emitir()
+
+    def espejar_cara(self) -> None:
+        """Deja la cara de enfrente simétrica a ésta: los herrajes a mano y los cambios en los de la app."""
+        c = self.cara_actual()
+        enfrente = hm.opuesta(c.id) if c is not None else None
+        if enfrente not in self.caras:
+            return
+        propias = [f for f in self.filas if f.cara == c.id]
+        self.filas = [f for f in self.filas if f.cara != enfrente] + [hm.espejar(f, c) for f in propias]
+        items = self.res.valores["herrajes_auto"].items if "herrajes_auto" in self.res.valores else []
+        for a in items:
+            if c.panel(a.panel) is not None:
+                cambio = ha.igualar_enfrente(list(self.caras.values()), a, items)
+                if cambio is not None:
+                    self._cambiar_auto(cambio)
+        self.sel = -1
+        self._emitir()
+        self.set_cara(enfrente)
 
     def _editado(self, *_args) -> None:
+        cx, cy = self._corrimiento()
+        x, y = self.sp_x.value() + cx, self.sp_y.value() + cy
         if self._auto() is not None:
-            self._movido(self.sel, self.sp_x.value(), self.sp_y.value())
+            self._movido(self.sel, x, y)
             return
         f = self._fila()
         if f is None:
@@ -1050,7 +1198,7 @@ class HerrajesManualesWidget(QWidget):
         col = self._colocado(self.sel)
         libre = col is not None and col.forma in ("logo", "superficie", "manija_sup")
         self.filas[self.sel] = replace(
-            f, x=round(self.sp_x.value(), 2), y=round(self.sp_y.value(), 2), giro=self.cmb_giro.currentIndex() * 90,
+            f, x=f.x if abs(x - f.x) < 0.051 else round(x, 2), y=f.y if abs(y - f.y) < 0.051 else round(y, 2), giro=self.cmb_giro.currentIndex() * 90,
             espejo=self.chk_espejo.isChecked(), ancho=self.sp_ancho.value() if libre else f.ancho,
             alto=self.sp_alto.value() if libre else f.alto, modo=self.cmb_modo.currentText())
         self._emitir()
@@ -1211,9 +1359,10 @@ class HerrajesManualesWidget(QWidget):
         return f"mano:{self.sel}" if self._fila() is not None else ""
 
     def mover_a(self, x: float, y: float) -> None:
-        """Centro nuevo del herraje elegido, en la vista de su cara."""
+        """Lugar nuevo del herraje elegido en la vista de su cara (del punto que dice «Medir desde»)."""
         if self.elegido:
-            self._movido(self.sel, x, y)
+            cx, cy = self._corrimiento()
+            self._movido(self.sel, x + cx, y + cy)
 
     def opciones_reemplazo(self) -> Tuple[str, List[Tuple[str, str]]]:
         """(artículo del herraje elegido, los del catálogo de su misma clase)."""

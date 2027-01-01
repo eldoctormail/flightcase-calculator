@@ -294,6 +294,14 @@ La pestaña **Lista del interior** resume el espacio útil y el peso, y en la **
 
 La pestaña **Herrajes a mano** muestra cada cara del case en 2D, vista desde afuera y derecha (como queda parado en uso), con los paneles, el aluminio (ángulos, perfiles de cierre, esquineros), la junta de cierre de la tapa y los herrajes automáticos en gris. Ahí se agregan herrajes del catálogo (manijas, cierres, bisagras, topes, pies, ruedas, platos, extras), piezas propias con nombre y medida, y **placas de logo** a partir de un dibujo `.svg` o `.dxf` (remachadas o grabadas). Cada herraje se arrastra con el mouse o se ubica exacto con X/Y (centro, desde el borde izquierdo y desde abajo); se gira, se voltea, se copia, se espeja a la cara opuesta o se reemplaza por otro del catálogo. Al arrastrar, el imán lo pega a la junta de cierre, al borde del aluminio, a los ejes de la cara y a los otros herrajes (Alt lo suelta); las flechas lo mueven de a 1 mm (Mayús: 10 mm). Los cierres y bisagras se centran solos sobre la junta y se marcan en el cuerpo y en la tapa.
 
+- **Medir desde**: X e Y ubican el centro del herraje, su borde izquierdo y de abajo, o el borde de su calado (lo que se marca en la placa). Las cotas del dibujo siguen esa elección.
+- **Alinear**: centra el herraje en su placa a lo ancho o a lo alto, lo pone a la altura o en la vertical de otro, o reparte parejo todos los de su clase entre los dos de las puntas.
+- **Espejar la cara entera**: deja la cara de enfrente simétrica a ésta. Reemplaza los herrajes a mano que tenía y corre o elimina los de la app igual que sus pares. Se puede deshacer.
+
+### Artículos libres y notas en la lista
+
+En **Accesorios** se cargan los **artículos que no están en el catálogo** (cinta, pegamento, un candado) con su cantidad, peso y detalle, y las **notas de la lista**. Salen en la Lista de herrajes, en `materiales.csv` y en la hoja de materiales de `planos.pdf`; el peso se suma al del case y los artículos entran en la tanda y el stock.
+
 En los tipos especiales (rack inclinado, funda, plegable, tapas slam y base de ruedas) cada panel es una cara: también se ponen herrajes a mano, se mueven o eliminan los automáticos y se elige otra placa por panel. Los cierres que se agregan a mano ahí quedan como pieza de superficie, sin su contraparte en la tapa.
 
 ### Ruedas de canto

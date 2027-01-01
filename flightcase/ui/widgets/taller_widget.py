@@ -72,6 +72,9 @@ TABLAS: Dict[str, List[tuple]] = {
     "ruedas_canto": [("Arista de abajo", "lado_canto", "trasera"), ("Rueda del catálogo", "canto_ref", ""),
                      ("Distancia a la punta", "num", 0)],
     "extras": [("Artículo del catálogo", "ref", None), ("Cantidad", "num", 1)],
+    "articulos_libres": [("Artículo", "texto", None), ("Cantidad", "num", 1), ("Peso de cada uno (kg)", "num", 0),
+                         ("Detalle", "texto", "")],
+    "notas": [("Nota", "texto", None)],
     "formulas": [("Medida o variable", "texto", None), ("Fórmula", "texto", None)],
     "paneles_material": [("Panel o grupo", "panel", None), ("Placa del catálogo", "placa", ""),
                          ("Espesor", "num", 0), ("Material", "texto", "")],
@@ -85,7 +88,7 @@ TABLAS: Dict[str, List[tuple]] = {
 }
 
 # Tablas cuyas filas se completan con los valores por defecto de las columnas vacías
-COMPLETAR = {"ruedas_canto", "extras", "paneles_material", "forro", "piezas"}
+COMPLETAR = {"ruedas_canto", "extras", "articulos_libres", "paneles_material", "forro", "piezas"}
 
 # Herrajes que se eligen del catálogo: categorías que se ofrecen en la lista (None = todas)
 REF_CATEGORIAS: Dict[str, Optional[tuple]] = {
@@ -1009,6 +1012,8 @@ class TallerWidget(QWidget):
         self.panel_herraje.accion.connect(self._accion_herraje)
         self.panel_herraje.reemplazado.connect(lambda ref: self._con_herraje(lambda w: w.reemplazar(ref)))
         self.panel_herraje.movido.connect(lambda x, y: self._con_herraje(lambda w: w.mover_a(x, y)))
+        self.panel_herraje.desde_cambiado.connect(
+            lambda i: self._con_herraje(lambda w: w.cmb_desde.setCurrentIndex(i)))
         self.panel_herraje.cerrado.connect(lambda: self.elegir_pieza(""))
         l3d.addWidget(self.panel_herraje)
         self.barra_datos = QFrame()
@@ -2122,7 +2127,8 @@ class TallerWidget(QWidget):
         self._llenar(self.tabla_perfiles, [[p.nombre, p.descripcion, fmt(p.largo), str(p.cantidad),
                                             texto_corte(p.corte, p.descripcion)]
                                            for p in res.perfiles])
-        self._llenar(self.tabla_herrajes, [[h.nombre, str(h.cantidad), h.detalle, h.ref] for h in res.herrajes])
+        self._llenar(self.tabla_herrajes, [[h.nombre, str(h.cantidad), h.detalle, h.ref] for h in res.herrajes]
+                     + [["Nota", "", n, ""] for n in res.valores.get("notas") or []])
         self._poner_avisos(res)
         interior = v.get("interiores")
         forro = v.get("forro")

@@ -296,7 +296,7 @@ def calcular(res, P: Dict[str, Any], cat) -> PesoCase:
             L.append(LineaPeso("Espuma", h.nombre, round(area, 3), "m²", kg_m2, area * kg_m2, origen,
                                f"forro de {_num_txt(esp or 0)} mm, {round(dens)} kg/m³"))
             continue
-        g, origen = gramos_herraje(cat, h.ref, h.nombre)
+        g, origen = (h.peso * 1000, "cargado") if h.peso else gramos_herraje(cat, h.ref, h.nombre)
         if g is None:
             out.sin_dato.append(h.ref or h.nombre)
             L.append(LineaPeso("Herrajes", h.nombre, h.cantidad, "u", 0.0, 0.0, "sin dato", h.ref))

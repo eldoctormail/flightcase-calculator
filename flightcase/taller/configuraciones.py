@@ -25,7 +25,8 @@ MEDIDAS = {"int_ancho", "int_prof", "int_alto_cuerpo", "int_alto_tapa", "int_alt
            "incl_alto_frente", "cantidad_cases"}
 
 # Lo que se cargó en este case en particular: se guarda sólo si se pide.
-CONTENIDO = {"equipos", "espumas", "cajones", "rack_u", "rack_equipos", "bandejas", "piezas_extra"}
+CONTENIDO = {"equipos", "espumas", "cajones", "rack_u", "rack_equipos", "bandejas", "piezas_extra",
+             "articulos_libres", "notas"}
 
 # Hasta la 0.4.5 los artículos del catálogo tenían su propia sección; ahora cada uno está junto a sus
 # medidas. Lo guardado en aquella sección se sigue cargando desde el menú de «Esquineros».
