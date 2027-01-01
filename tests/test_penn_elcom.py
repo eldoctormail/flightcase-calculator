@@ -218,7 +218,38 @@ def test_tambien_en_las_otras_formas(cargadas, estilo):
     assert not {"Esquinero", "Rueda", "Manija"} & {f.label for f in m.faces}
 
 
+def _sin_modelos():
+    filas = [{**f, "datos": {k: v for k, v in f["datos"].items() if k != "modelo"}} for f in C.filas_actuales()]
+    C.guardar(filas)
+
+
+def test_los_modelos_vienen_con_la_app(monkeypatch):
+    """Cada modelo del catálogo está incluido, con sus triángulos ya calculados: no hay que leer el STEP."""
+    from flightcase.paths import bundled_resource
+    con = {f["ref"]: f["datos"] for f in C.incluido() if f["datos"].get("modelo")}
+    assert {"L905/915Z", "L944/530MOL3Z", "H1064Z", "H7159K", "C1374", "8579", "W0990-V6", "W8992B", "W0968Z"} <= set(con)
+    incluidos = {x.name[:-3] for x in bundled_resource(modelos3d.CARPETA).glob("*.xz")}
+    assert incluidos == {d["modelo"] for d in con.values()}
+    monkeypatch.setattr(modelos3d.step_leer, "leer", lambda *a, **k: pytest.fail("volvió a leer el STEP"))
+    for ref, d in con.items():
+        mod = modelos3d.cargar_liviano(d["modelo"])
+        assert mod.triangulos > 100 and not mod.malla.avisos, ref
+        with open(mod.ruta, encoding="latin-1") as f:
+            assert f.read(13) == "ISO-10303-21;", ref
+
+
+def test_el_modelo_propio_no_cambia_el_de_los_otros(tmp_path):
+    """Cargar uno propio para la H7159Z no toca el archivo incluido, que puede usar otro artículo."""
+    filas = [dict(f) for f in C.filas_actuales()]
+    original = next(f for f in filas if f["ref"] == "H7159Z")["datos"]["modelo"]
+    modelos3d.cargar_varios([_step(tmp_path / "H7159Z.step", MANIJA)], filas, C.CON_MODELO)
+    nuevo = {f["ref"]: f["datos"]["modelo"] for f in filas if f["ref"].startswith("H7159")}
+    assert original not in nuevo.values() and len(set(nuevo.values())) == 1     # las tres terminaciones
+    assert modelos3d.cargar(original).triangulos > 1000
+
+
 def test_sin_modelos_se_dibuja_como_antes():
+    _sin_modelos()
     r = calcular(REFS)
     m = malla_3d(r)
     assert not m.modelos and {"Esquinero", "Rueda", "Manija", "Cierre"} <= {f.label for f in m.faces}

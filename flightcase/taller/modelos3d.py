@@ -14,6 +14,10 @@ Al cargar un modelo, ``detectar`` propone el frente y lo que entra en la placa m
 de la pieza. El modelo se dibuja en los herrajes puestos a mano y en los que pone la app
 (``de_las_reglas`` y ``colocar_esquinero``); si no hay modelo van simplificados.
 
+Los modelos de Penn Elcom vienen con la app (``resources/modelos_3d``, comprimidos y con sus
+triángulos ya calculados). La primera vez que se usa uno se copia a la carpeta del usuario; si ahí
+ya hay un archivo con ese nombre, manda el del usuario.
+
 Los triángulos de cada modelo se guardan al lado del .step (``.malla.npz``) para no volver a
 calcularlos cada vez que se abre la app.
 """
@@ -21,6 +25,7 @@ calcularlos cada vez que se abre la app.
 from __future__ import annotations
 
 import hashlib
+import lzma
 import os
 import re
 import shutil
@@ -31,12 +36,13 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ..paths import user_resource
+from ..paths import bundled_resource, user_resource
 from . import step_leer
 
 CARPETA = "modelos_3d"
 FRENTES = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")
 VERSION_CACHE = 3
+FECHA_INCLUIDOS = 1704067200     # fecha de los modelos que vienen con la app (parte de la firma de su .malla.npz)
 MAX_TRIANGULOS = 40000      # más que esto no hace falta para ver un herraje
 MAX_LIVIANO = 5000          # para los herrajes que se repiten en el case (8 esquineros, 4 ruedas…)
 
@@ -51,7 +57,36 @@ def ruta(nombre: str) -> str:
         return ""
     if os.path.isabs(nombre):
         return nombre
-    return os.path.join(carpeta(), nombre)
+    r = os.path.join(carpeta(), nombre)
+    return r if os.path.exists(r) else _sacar_incluido(nombre, carpeta()) or r
+
+
+def viene_con_la_app(nombre: str) -> bool:
+    """True si el modelo es uno de los incluidos en el programa (y no uno que cargó el usuario)."""
+    return os.path.basename(nombre) == nombre and os.path.exists(str(bundled_resource(CARPETA) / nombre) + ".xz")
+
+
+def _sacar_incluido(nombre: str, destino: str) -> str:
+    """Deja en `destino` un modelo de los que vienen con la app y devuelve su ruta ("" si no viene).
+    Lleva una fecha fija para que valgan los triángulos ya calculados que lo acompañan."""
+    origen = str(bundled_resource(CARPETA) / nombre)
+    if os.path.basename(nombre) != nombre or not os.path.exists(origen + ".xz"):
+        return ""
+    r = os.path.join(destino, nombre)
+    try:
+        os.makedirs(destino, exist_ok=True)
+        for sufijo in (".malla.npz", ".liviano.malla.npz"):
+            if os.path.exists(origen + sufijo):
+                shutil.copyfile(origen + sufijo, r + sufijo)
+        # primero con otro nombre: así nadie lee un archivo a medio escribir
+        fd, parcial = tempfile.mkstemp(dir=destino, suffix=".parcial")
+        with os.fdopen(fd, "wb") as a, lzma.open(origen + ".xz") as de:
+            shutil.copyfileobj(de, a)
+        os.utime(parcial, (FECHA_INCLUIDOS, FECHA_INCLUIDOS))
+        os.replace(parcial, r)
+    except OSError:
+        return ""
+    return r
 
 
 def _nombre_libre(base: str, datos: bytes) -> str:
@@ -59,7 +94,7 @@ def _nombre_libre(base: str, datos: bytes) -> str:
     se le agrega un pedacito del contenido."""
     base = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._") or "modelo"
     nombre = base + ".step"
-    destino = os.path.join(carpeta(), nombre)
+    destino = ruta(nombre)      # también si es uno de los que vienen con la app: otros artículos lo usan
     if os.path.exists(destino):
         with open(destino, "rb") as f:
             if f.read() == datos:
@@ -619,7 +654,7 @@ def cargar_varios(rutas: Iterable[str], filas: List[Dict[str, Any]], categorias:
                 continue
             for i in indices:
                 f = filas[i]
-                if codigo(f["ref"]) != primero and f["datos"].get("modelo"):
+                if codigo(f["ref"]) != primero and f["datos"].get("modelo") and not viene_con_la_app(f["datos"]["modelo"]):
                     continue
                 f = {**f, "datos": dict(f["datos"])}
                 poner_modelo(f, guardado, mod.malla)

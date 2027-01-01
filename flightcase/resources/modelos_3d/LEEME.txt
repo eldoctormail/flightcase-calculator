@@ -1,0 +1,15 @@
+Modelos 3D de Penn Elcom
+========================
+
+Los archivos de esta carpeta son modelos 3D (STEP) de productos de Penn Elcom
+(https://www.penn-elcom.com), publicados por Penn Elcom en 3D ContentCentral.
+Son propiedad de Penn Elcom.
+
+Se incluyen con autorización escrita de Penn Elcom (diciembre de 2026) porque
+LBD Flightcase Maker es un proyecto no comercial. No se pueden usar con fines
+comerciales ni quedan cubiertos por la licencia del programa. Los modelos no
+fueron modificados: sólo están comprimidos (.xz). Los .malla.npz son los
+triángulos que calcula la app para dibujarlos.
+
+3D models (c) Penn Elcom. Included with written permission from Penn Elcom for
+this non-commercial project.

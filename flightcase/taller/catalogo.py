@@ -465,9 +465,10 @@ def valor_texto(t: str, tipo: Any = None) -> Any:
     if not t:
         return None
     if isinstance(tipo, tuple):
-        if t.lower() not in tipo:
+        igual = next((x for x in tipo if str(x).lower() == t.lower()), None)
+        if igual is None:
             raise ValueError(f"«{t}» no es una opción ({', '.join(tipo)})")
-        return t.lower()
+        return igual
     if tipo == "texto":
         return t
     if tipo == "puntos":
