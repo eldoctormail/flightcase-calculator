@@ -150,6 +150,7 @@ class ModeloPuesto:
     ruta: str
     matriz: object
     color: str = "herraje"
+    colores: bool = False    # con los colores del archivo; `color` queda para lo que no tenga
 
 
 def _sum(*vs: Sequence[float]) -> Vec:
@@ -203,10 +204,12 @@ class _Constructor:
             M[:3, i] = (q.x - o.x, q.y - o.y, q.z - o.z)
         return M
 
-    def modelo(self, mod, orient, local, color: str, capa: int, etiqueta: str, parte: str = "") -> None:
+    def modelo(self, mod, orient, local, color: str, capa: int, etiqueta: str, parte: str = "",
+               colores: bool = False) -> None:
         """Dibuja un modelo STEP: `orient` lo pone derecho sobre la cara y `local` (4x4) lo
         lleva a las coordenadas locales del case. `parte` ("cuerpo" o "tapa") dibuja sólo esa mitad
-        de un cierre de dos mitades: con el case abierto cada una queda en su lugar."""
+        de un cierre de dos mitades: con el case abierto cada una queda en su lugar. Con `colores` cada
+        cara va con el que trae el archivo (salvo que la pieza esté resaltada)."""
         import numpy as np
         M = self.rigida() @ local @ orient
         m = mod.malla
@@ -214,6 +217,8 @@ class _Constructor:
         espejo = float(np.linalg.det(M[:3, :3])) < 0
         pts = [Point3D(float(x), float(y), float(z)) for x, y, z in V]
         T, aristas = m.triangulos, m.aristas
+        colores = colores and color != "resalte" and m.colores is not None and bool((m.colores >= 0).any())
+        cols = m.colores if colores else np.full(len(T), -1)
         if parte:
             from . import modelos3d
             tapa = modelos3d.mitad_de_tapa(m, orient)
@@ -223,6 +228,7 @@ class _Constructor:
                 parte = ""
             else:
                 va = tapa if parte == "tapa" else ~tapa
+                cols = cols[va[T[:, 0]]]
                 T = T[va[T[:, 0]]]
                 redondo = lambda q: tuple(np.round(q, 2).tolist())
                 de_tapa = {redondo(q) for q in m.vertices[tapa]}
@@ -232,19 +238,25 @@ class _Constructor:
         nn = np.cross(b - a, c - a)
         largo = np.linalg.norm(nn, axis=1)
         desde = len(self.caras)
-        for (i, j, k_), n_, l in zip(T.tolist(), nn.tolist(), largo.tolist()):
+        hexa = {c_: f"#{c_:06x}" if c_ >= 0 else "" for c_ in set(cols.tolist())}
+        for (i, j, k_), n_, l, c_ in zip(T.tolist(), nn.tolist(), largo.tolist(), cols.tolist()):
             if l <= 1e-12:
                 continue
             self.caras.append(PolygonFace3D(vertices=(pts[i], pts[j], pts[k_]), normal=(n_[0] / l, n_[1] / l, n_[2] / l),
-                                            color_group=color, label=etiqueta, layer_order=capa, contorno=False))
+                                            color_group=color, label=etiqueta, layer_order=capa, contorno=False,
+                                            color=hexa[c_]))
         for ar in aristas:
             q = ar @ M[:3, :3].T + M[:3, 3]
             for p0, p1 in zip(q[:-1].tolist(), q[1:].tolist()):
                 self.segmentos.append(Segment3D(Point3D(*p0), Point3D(*p1), "arista", color, etiqueta))
         if espejo or parte:     # un espejo o una mitad no se pueden ubicar en un STEP: van como superficies
-            self.solidos.append(Solido3D(etiqueta, color, desde, len(self.caras)))
+            # un cuerpo de superficies lleva un color solo: el que ocupa más lugar
+            con = cols >= 0
+            vals, donde = np.unique(cols[con], return_inverse=True)
+            hex_ = hexa[int(vals[np.argmax(np.bincount(donde, weights=largo[con]))])] if len(vals) else ""
+            self.solidos.append(Solido3D(etiqueta, color, desde, len(self.caras), color_hex=hex_))
         else:
-            self.modelos.append(ModeloPuesto(etiqueta, mod.ruta, M, color))
+            self.modelos.append(ModeloPuesto(etiqueta, mod.ruta, M, color, colores))
 
     def cerrar(self, desde: int, color: str, etiqueta: str) -> None:
         """Las caras agregadas desde `desde` forman un cuerpo cerrado."""
@@ -1346,10 +1358,11 @@ def _de_reglas(geo: dict, uso: str, rueda: bool = False):
         return None
     from . import modelos3d, step_leer
     try:
-        info = modelos3d.del_articulo(art["datos"], liviano=True, rueda=rueda)
+        info = modelos3d.del_articulo(art["datos"], liviano=True, rueda=rueda,
+                                     colores=modelos3d.usa_colores(art["datos"]))
     except (step_leer.ErrorStep, OSError):
         return None
-    return (art["nombre"],) + info if info else None
+    return (art["nombre"],) + info + (modelos3d.usa_colores(art["datos"]),) if info else None
 
 
 def _modelo_en_cara(k: _Constructor, art, centro: Vec, u: Vec, v: Vec, fuera: Vec, color: str,
@@ -1357,7 +1370,7 @@ def _modelo_en_cara(k: _Constructor, art, centro: Vec, u: Vec, v: Vec, fuera: Ve
     """Pone el modelo de una regla apoyado en `centro`, con lo alto hacia `v`. Con `hueco` (ancho y
     alto del calado o de la placa) lo gira 90° si hace falta para que el lado largo coincida."""
     import numpy as np
-    nombre, mod, orient, med = art
+    nombre, mod, orient, med, colores = art
     if hueco and abs(hueco[0] - hueco[1]) > 1 and abs(med[0] - med[1]) > 1 and \
             (hueco[0] > hueco[1]) != (med[0] > med[1]):
         u, v = v, u
@@ -1366,7 +1379,7 @@ def _modelo_en_cara(k: _Constructor, art, centro: Vec, u: Vec, v: Vec, fuera: Ve
         A = -A
     local = np.eye(4)
     local[:3, 0], local[:3, 1], local[:3, 2], local[:3, 3] = A, B, C, centro
-    k.modelo(mod, orient, local, color, ComponentLayer.BASE_ALU, nombre, parte)
+    k.modelo(mod, orient, local, color, ComponentLayer.BASE_ALU, nombre, parte, colores)
 
 
 def _centro_cierre(datos: dict) -> float:
@@ -1394,7 +1407,7 @@ def _esquinero_modelo(k: _Constructor, geo: dict, ref: str, o: Vec, a: Vec, b: V
     from . import modelos3d
     chapa = 1.5
     local = modelos3d.colocar_esquinero(art[1].malla, _sum(o, _mul(_sum(a, b, c), chapa)), (a, b, c))
-    k.modelo(art[1], np.eye(4), local, color, ComponentLayer.BASE_ALU, art[0])
+    k.modelo(art[1], np.eye(4), local, color, ComponentLayer.BASE_ALU, art[0], colores=art[4])
     return True
 
 
@@ -1403,8 +1416,9 @@ def _herraje_con_modelo(k: _Constructor, o: Vec, u: Vec, v: Vec, fuera: Vec, h, 
     """El modelo STEP del herraje en su lugar; False si no se pudo cargar (va simplificado)."""
     import numpy as np
     from . import modelos3d, step_leer
+    colores = modelos3d.usa_colores(h.datos, h.categoria)
     try:
-        info = modelos3d.del_articulo(h.datos, rueda=h.forma == "rueda")
+        info = modelos3d.del_articulo(h.datos, rueda=h.forma == "rueda", colores=colores)
     except (step_leer.ErrorStep, OSError):
         return False
     if info is None:
@@ -1423,7 +1437,7 @@ def _herraje_con_modelo(k: _Constructor, o: Vec, u: Vec, v: Vec, fuera: Vec, h, 
     local = np.eye(4)
     local[:3, 0], local[:3, 1], local[:3, 2] = A, B, C
     local[:3, 3] = _sum(o, _mul(u, cx), _mul(v, cy), _mul(fuera, saliente))
-    k.modelo(mod, orient, local, color, capa, h.nombre)
+    k.modelo(mod, orient, local, color, capa, h.nombre, colores=colores)
     return True
 
 

@@ -176,6 +176,7 @@ for _c, _n, _m in CATEGORIAS:
 # (en los herrajes que pone la app y en los puestos a mano). Ver modelos3d.py.
 CON_MODELO = ("manija", "cierre", "bisagra", "tope", "pie", "rueda", "rueda_otra", "plato", "cazoleta", "escuadra",
               "conector", "extra", "esquinero", "rack")
+COLORES_MODELO = ("del modelo", "de la app")
 FRENTES_MODELO = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")
 for _c, _n, _m in CATEGORIAS:
     if _c in CON_MODELO:
@@ -189,6 +190,9 @@ for _c, _n, _m in CATEGORIAS:
              "(cierres embutidos, conectores). 0 = apoya sobre la cara."),
             ("modelo_giro", "Giro del modelo", ("0", "90", "180", "270"), "Cuántos grados se gira el modelo sobre la "
              "cara (vacío = 0). Sirve si un cierre o una rueda aparece acostado o cabeza abajo."),
+            ("modelo_color", "Color del modelo", COLORES_MODELO, "Con qué colores se dibuja: los que trae el archivo "
+             "del modelo o los de la app (el del acabado). Vacío = los del modelo en los accesorios y los de la app "
+             "en los demás."),
         ]
 # Calado y agujeros de cada herraje para la CNC (perforaciones.py y produccion.py)
 CON_CALADO = ("cierre", "manija", "cazoleta", "plato", "conector", "extra")

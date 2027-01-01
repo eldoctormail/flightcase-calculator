@@ -9,7 +9,7 @@ from typing import Any, Dict, Iterable, List
 from . import catalogo as C
 
 # Medidas de las que sale un corte, un calado o un agujero; el peso y la carga suman pero no apuran
-_NO_SE_MIDEN = {"modelo", "modelo_frente", "modelo_adentro", "modelo_giro", "forma_corte", "corte_dibujo", "capa_calado",
+_NO_SE_MIDEN = {"modelo", "modelo_frente", "modelo_adentro", "modelo_giro", "modelo_color", "forma_corte", "corte_dibujo", "capa_calado",
                 "capa_agujeros", "acabado", "tipo"}
 
 

@@ -9,6 +9,8 @@ Un artículo del catálogo puede tener en ``datos``:
 - ``modelo_adentro``: cuántos mm del modelo quedan metidos en la placa (un cierre embutido,
   un conector): 0 = la pieza apoya sobre la cara de afuera.
 - ``modelo_giro``: grados (0, 90, 180 o 270) que se gira la pieza sobre la cara.
+- ``modelo_color``: ``del modelo`` (los colores del archivo) o ``de la app`` (el del acabado o el de
+  siempre). Sin decirlo, los accesorios (logos, piezas propias) llevan los del modelo y los demás no.
 
 Al cargar un modelo, ``detectar`` propone el frente y lo que entra en la placa mirando la forma
 de la pieza. El modelo se dibuja en los herrajes puestos a mano y en los que pone la app
@@ -97,7 +99,8 @@ def _guardar_cache(r: str, m: step_leer.Malla, firma: Tuple[float, int], sufijo:
             np.savez_compressed(f, version=VERSION_CACHE, firma=np.array(firma, dtype=float),
                                 v=m.vertices.astype(np.float32), t=m.triangulos.astype(np.int32),
                                 aristas=aristas.astype(np.float32), largos=largos, sol_ids=sol_ids, sol_m=sol_m,
-                                escala=m.escala, cortes=np.array(m.cortes, dtype=np.int64), avisos=np.array(m.avisos, dtype=object))
+                                escala=m.escala, cortes=np.array(m.cortes, dtype=np.int64), avisos=np.array(m.avisos, dtype=object),
+                                **({} if m.colores is None else {"colores": m.colores}))
     except OSError:
         pass
 
@@ -116,22 +119,23 @@ def _leer_cache(r: str, firma: Tuple[float, int], sufijo: str = "") -> Optional[
             return step_leer.Malla(z["v"].astype(float), z["t"].astype(np.int64), aristas,
                                    [str(a) for a in z["avisos"]],
                                    list(zip(z["sol_ids"].tolist(), list(z["sol_m"]))), float(z["escala"]),
-                                   z["cortes"].tolist())
+                                   z["cortes"].tolist(), z["colores"] if "colores" in z.files else None)
     except (OSError, KeyError, ValueError):
         return None
 
 
-def cargar(nombre: str) -> Modelo:
-    """El modelo del archivo (de la memoria, de la copia guardada o leyendo el STEP)."""
+def cargar(nombre: str, colores: bool = False) -> Modelo:
+    """El modelo del archivo (de la memoria, de la copia guardada o leyendo el STEP). Con `colores`
+    vuelve a leer el STEP si la copia guardada es de antes de que la app los leyera."""
     r = ruta(nombre)
     if not r or not os.path.exists(r):
         raise step_leer.ErrorStep(f"no está el archivo {os.path.basename(nombre) or '(sin nombre)'}")
     firma = _firma(r)
     guardado = _memoria.get(r)
-    if guardado and guardado[0] == firma:
+    if guardado and guardado[0] == firma and not (colores and guardado[1].malla.colores is None):
         return guardado[1]
     malla = _leer_cache(r, firma)
-    if malla is None:
+    if malla is None or (colores and malla.colores is None):
         ms = step_leer.leer(r)
         malla = ms.malla()
         if len(malla.triangulos) > MAX_TRIANGULOS:     # muy detallado: más grueso
@@ -144,19 +148,19 @@ def cargar(nombre: str) -> Modelo:
     return mod
 
 
-def cargar_liviano(nombre: str) -> Modelo:
+def cargar_liviano(nombre: str, colores: bool = False) -> Modelo:
     """El modelo con menos triángulos, para los herrajes que se repiten muchas veces en el case.
     Al STEP del case va igual el original, entero."""
-    mod = cargar(nombre)
+    mod = cargar(nombre, colores)
     if mod.triangulos <= MAX_LIVIANO:
         return mod
     r = mod.ruta
     firma, clave = _firma(r), r + "|liviano"
     guardado = _memoria.get(clave)
-    if guardado and guardado[0] == firma:
+    if guardado and guardado[0] == firma and not (colores and guardado[1].malla.colores is None):
         return guardado[1]
     malla = _leer_cache(r, firma, ".liviano")
-    if malla is None:
+    if malla is None or (colores and malla.colores is None):
         lo, hi = mod.malla.caja
         malla = step_leer.leer(r).malla(tol_mm=float(np.linalg.norm(hi - lo)) / 50.0)
         if len(malla.triangulos) >= mod.triangulos:
@@ -237,14 +241,20 @@ def _numero(v: Any) -> float:
         return 0.0
 
 
+def usa_colores(datos: Any, categoria: str = "") -> bool:
+    """True si el artículo se dibuja con los colores de su modelo."""
+    elegido = str((datos or {}).get("modelo_color") or "")
+    return elegido == "del modelo" or (not elegido and categoria == "extra")
+
+
 def del_articulo(datos: dict, liviano: bool = False,
-                 rueda: bool = False) -> Optional[Tuple[Modelo, np.ndarray, Tuple[float, float, float]]]:
+                 rueda: bool = False, colores: bool = False) -> Optional[Tuple[Modelo, np.ndarray, Tuple[float, float, float]]]:
     """(modelo, orientación, medidas) del modelo de un artículo, o None si no tiene o no se lee.
     Una `rueda` se centra por su placa (la rueda giratoria queda corrida) y no por toda la pieza."""
     nombre = datos.get("modelo") if isinstance(datos, dict) else None
     if not nombre or not isinstance(nombre, str):
         return None
-    mod = cargar_liviano(nombre) if liviano else cargar(nombre)
+    mod = (cargar_liviano if liviano else cargar)(nombre, colores)
     frente = str(datos.get("modelo_frente") or "+Z").upper()
     adentro, giro = _numero(datos.get("modelo_adentro")), _numero(datos.get("modelo_giro"))
     M = orientacion(mod.malla, frente, adentro, giro)

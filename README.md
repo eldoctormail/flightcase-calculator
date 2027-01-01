@@ -356,6 +356,7 @@ Muchos fabricantes dan el modelo 3D de cada herraje en STEP (`.step` / `.stp`). 
 - la **vista 3D** y los renders muestran la pieza real, con sus aristas, en vez de la caja simplificada;
 - el **STEP del case** lleva el modelo del fabricante tal cual, con sus caras curvas (no en triángulos), ubicado y con su unidad (también si viene en pulgadas);
 - un accesorio propio mide lo que mide su modelo (para las marcas, los avisos y los planos).
+- un **logo** o un accesorio propio sale con los **colores de su modelo**, cara por cara, también en los planos y en el STEP del case. Los demás herrajes siguen con el color de su acabado; la columna *Color del modelo* lo cambia en cualquier artículo.
 
 Al cargarlo, la app mira la forma de la pieza y propone cómo va puesta. *Frente del modelo* dice qué eje del modelo mira hacia afuera del case (vacío = `+Z`; si la pieza aparece de costado o al revés, probá con otro) y *Entra en la placa* cuántos milímetros quedan metidos en la madera (cierres embutidos, conectores); *Giro del modelo* lo gira de a 90° sobre la cara. En los esquineros la app busca la punta sola. El modelo de un cierre es la pieza entera, así que queda con el cuerpo cuando se abre la tapa. El STEP se lee sin librerías de CAD (planos, cilindros, conos, esferas, toros, superficies de revolución y de extrusión, B-splines y ensambles); los tests comparan los volúmenes con OpenCASCADE. Un herraje espejado va al STEP del case como superficies, porque un ensamble STEP no puede espejar una pieza.
 

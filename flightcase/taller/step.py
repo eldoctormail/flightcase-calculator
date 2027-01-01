@@ -609,7 +609,14 @@ def texto_step(lista: Sequence[Cuerpo], titulo: str = "Flightcase", archivo: str
                 w.lineas[nuevos[i] - 1] = renumerar(ms.texto_de(i), nuevos)
             solido = nuevos[sid]
             pd = producto(mp.nombre)
-            estilos.append(w(f"STYLED_ITEM('color',(#{estilo(mp.color)}),#{solido})"))
+            propio = ms.color_solido(sid) if mp.colores else -1
+            base = w(f"STYLED_ITEM('color',(#{estilo(f'#{propio:06x}' if propio >= 0 else mp.color)}),#{solido})")
+            estilos.append(base)
+            if mp.colores:          # las caras que el archivo pinta distinto que el resto de la pieza
+                for cara, c_ in ms._colores_caras(ms.e[sid]).items():
+                    if c_ != propio and cara in nuevos:
+                        estilos.append(w(f"OVER_RIDING_STYLED_ITEM('color',(#{estilo(f'#{c_:06x}')}),"
+                                         f"#{nuevos[cara]},#{base})"))
             ej = ejes()
             tipo = ("ADVANCED_BREP_SHAPE_REPRESENTATION" if ms.e[sid].tipo in ("MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS")
                     else "SHAPE_REPRESENTATION")
