@@ -24,6 +24,7 @@ class Segment3D:
     color_group: str = "case"  # "case", "lid", "profile", "wall", "dimension"
     label: str = ""
     wall_index: Optional[int] = None
+    pieza: str = ""      # id de la pieza a la que pertenece (como en PolygonFace3D)
 
 
 class ComponentLayer(IntEnum):
@@ -84,3 +85,4 @@ class WireframeMesh3D:
     segments: List[Segment3D] = field(default_factory=list)
     dimensions: List[DimensionCallout3D] = field(default_factory=list)
     bounding_box: Tuple[Point3D, Point3D] = (Point3D(0, 0, 0), Point3D(0, 0, 0))
+    origen: List[int] = field(default_factory=list)      # de cada cara, su lugar en la malla sin mover (vista.py)

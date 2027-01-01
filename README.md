@@ -219,6 +219,10 @@ La barra de arriba de la vista tiene: acercar y alejar, qué hace el botón izqu
 
 **Cambiar una pieza sola**: clic en la pieza (sin arrastrar). Clic en el vacío o `✕` cierra el cuadro.
 
+**Cambiar un herraje desde el 3D**: clic (izquierdo o derecho) en cualquier manija, cierre, bisagra, rueda, pie o herraje puesto a mano. El cuadro de abajo lo corre con X e Y, lo gira, copia, espeja, quita o cambia por otro del catálogo, y **Ver la cara en 2D** lo abre en «Herrajes a mano». Para agregar uno, clic en el panel donde va, elegir el artículo y **Agregar herraje**: queda centrado en el punto del clic.
+
+**Ocultar una pieza sola**: clic en la pieza y **Ocultar**, para ver qué hay debajo. Lo oculto se nombra abajo, en la barra de datos, y **Mostrar** lo vuelve a dibujar. Es sólo de la vista: no cambia el case, la lista ni los planos.
+
 ![Esquineros apilables negros sólo arriba, la tapa en rojo](captura-piezas-sueltas.png)
 
 ### Ícono de la app

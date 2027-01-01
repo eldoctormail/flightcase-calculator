@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 
 from dataclasses import dataclass, field, replace
-from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from . import calado_partido
 from .catalogo import ACABADOS
@@ -251,18 +251,34 @@ class _Constructor:
         if len(self.caras) > desde:
             self.solidos.append(Solido3D(etiqueta, color, desde, len(self.caras)))
 
-    def marcar(self, desde_caras: int, desde_solidos: int, pieza: str, color: str = "",
+    def aqui(self) -> Tuple[int, int, int]:
+        """Hasta dónde va el dibujo, para marcar() después lo que se agregue."""
+        return len(self.caras), len(self.solidos), len(self.segmentos)
+
+    def marcar(self, desde: Tuple[int, int, int], pieza: str, color: str = "",
                grupos: Optional[Sequence[str]] = None) -> None:
-        """Las caras y sólidos agregados desde ahí son de esa pieza (para elegirla con un clic).
-        `color` ("#rrggbb") pinta las de esos grupos de color (no los remaches)."""
-        for i in range(desde_caras, len(self.caras)):
+        """Las caras, sólidos y líneas agregados desde ahí son de esa pieza (para elegirla con un clic),
+        salvo los que ya son de otra. `color` ("#rrggbb") pinta las de esos grupos de color (no los remaches)."""
+        for i in range(desde[0], len(self.caras)):
             f = self.caras[i]
             pinta = bool(color) and (grupos is None or f.color_group in grupos)
-            self.caras[i] = replace(f, pieza=pieza, color=color if pinta else f.color)
-        for so in self.solidos[desde_solidos:]:
-            so.pieza = pieza
+            self.caras[i] = replace(f, pieza=f.pieza or pieza, color=color if pinta else f.color)
+        for i in range(desde[2], len(self.segmentos)):
+            if not self.segmentos[i].pieza:
+                self.segmentos[i] = replace(self.segmentos[i], pieza=pieza)
+        for so in self.solidos[desde[1]:]:
+            so.pieza = so.pieza or pieza
             if color and (grupos is None or so.color in grupos):
                 so.color_hex = color
+
+    def por_pieza(self, objetos: Iterable, id_de: Callable[[object], str]) -> Iterator:
+        """Recorre calados o marcas y deja lo que se dibuja con cada uno marcado con el id de su herraje."""
+        for x in objetos:
+            desde = self.aqui()
+            yield x
+            pieza = id_de(x)
+            if pieza:
+                self.marcar(desde, pieza)
 
     def visible(self, paso: int) -> bool:
         return self.op.paso >= paso
@@ -414,10 +430,10 @@ class _Constructor:
                                             normal=normal, color_group=color, label=etiqueta, layer_order=capa))
         self.cerrar(desde, color, etiqueta)
 
-    def contorno(self, puntos: Iterable[Vec], color: str, etiqueta: str = "") -> None:
+    def contorno(self, puntos: Iterable[Vec], color: str, etiqueta: str = "", pieza: str = "") -> None:
         pts = [self._p(p, False) for p in puntos]
         for i in range(len(pts)):
-            self.segmentos.append(Segment3D(pts[i], pts[(i + 1) % len(pts)], "solid", color, etiqueta))
+            self.segmentos.append(Segment3D(pts[i], pts[(i + 1) % len(pts)], "solid", color, etiqueta, pieza=pieza))
 
 
 def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
@@ -476,6 +492,10 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         # lo que dibuja el modelo STEP de un herraje no se dibuja además simplificado
         con_modelo = {id(x) for c in manuales.colocados if c.modelo and c.panel for x in c.calados + c.marcas}
     res_man = op.resaltar_manuales
+    # el herraje de cada calado y marca: el id de los de las reglas o "mano:<fila>" de los puestos a mano
+    id_man = {id(x): f"mano:{c.indice}" for c in (manuales.colocados if manuales is not None else [])
+              for x in c.calados + c.marcas}
+    id_de = lambda x: id_man.get(id(x)) or x.auto
 
     def col_m(obj, paso: int, color: str) -> str:
         return "resalte" if (res_man and id(obj) in man_ids) else k.color(paso, color)
@@ -505,10 +525,10 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         o = _sum(col["o"], (0, 0, desplaz.get(grupo, 0.0)), _mul(n, -ex), (0, cl if cub else 0, 0))
         color = "resalte" if (cub and op.resaltar_cubierta) else k.color(paso_p, _GRUPO_COLOR.get(grupo, "base"))
         tp = col.get("esp", t)
-        d_c, d_s = len(k.caras), len(k.solidos)
+        desde = k.aqui()
         k.caja(o, u, vv, n, p.ancho, p.alto, tp, color, _GRUPO_CAPA.get(grupo, 30), p.nombre)
         _abrir_cantos(k, o, u, vv, [c for c in calados.get(p.id, []) if c.borde])
-        k.marcar(d_c, d_s, p.id, colores_pz.get(p.id, "") if color != "resalte" else "")
+        k.marcar(desde, p.id, colores_pz.get(p.id, "") if color != "resalte" else "")
         sol_panel = k.solidos[-1]
         fuera = _mul(n, -1)
         # del panel a la cara de afuera del perfil de cierre (en algunos sistemas la placa va más adentro)
@@ -523,13 +543,13 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             adentro = _sum(o, _mul(u, p.ancho / 2), _mul(vv, ly), _mul(n, tp + 0.5))   # también del lado de adentro
             ni = k.girar(n)
             k.rotulos.append(Rotulo(op.etiquetas[col["id"]], k._p(adentro, False), ni, tam, *_ejes_rotulo(ni)))
-        for c in calados.get(p.id, []):
+        for c in k.por_pieza(calados.get(p.id, []), id_de):
             if c.tipo == "rebaje":
                 continue
             x0, x1, y0, y1 = c.cx - c.ancho / 2, c.cx + c.ancho / 2, c.cy - c.alto / 2, c.cy + c.alto / 2
             cara = _mul(fuera, 0.2)
             k.contorno([_sum(o, cara, _mul(u, a), _mul(vv, b)) for a, b in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))],
-                       "profile", f"{p.nombre}: {c.tipo}")
+                       "profile", f"{p.nombre}: {c.tipo}", p.id)
             k.calados.append((p.nombre, [k._p(_sum(o, _mul(u, a), _mul(vv, b)), False)
                                          for a, b in _contorno_calado(c)]))
             sol_panel.agujeros.append(k.calados[-1][1])
@@ -578,7 +598,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                            ComponentLayer.BASE_ALU, "Cazoleta")
             if c.tipo in ("manija", "manija a mano") and k.visible(P_MANIJAS) and id(c) not in con_modelo:
                 _manija_embutida(k, o, u, vv, n, x0, y0, x1, y1, col_m(c, P_MANIJAS, tono_de(c, "manija")))
-        for m in marcas.get(p.id, []):
+        for m in k.por_pieza(marcas.get(p.id, []), id_de):
             if id(m) in con_modelo:
                 continue
             art = None
@@ -657,12 +677,12 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                        geo["pie_d"], geo["pie_d"], geo["pie_h"] + ex * 2.2, k.color(P_RUEDAS, "herraje"),
                        ComponentLayer.BASE_ALU, "Pie")
         if k.visible(P_MANIJAS):
-            for hm_, c in en_mitades.get(p.id, []):
+            for hm_, c in k.por_pieza(en_mitades.get(p.id, []), lambda q: f"mano:{q[0].indice}"):
                 art = _de_reglas({"modelos": {"x": dict(datos=hm_.datos, nombre=hm_.nombre)}}, "x")
                 if art is not None:
                     _mitad_cierre(k, geo, art, o, u, vv, fuera, c, grupo, "resalte" if res_man else tono(hm_.datos, "herraje"),
                                   s_p, hm_.datos)
-            for hm_ in man_panel.get(p.id, []):
+            for hm_ in k.por_pieza(man_panel.get(p.id, []), lambda q: f"mano:{q.indice}"):
                 if any(hm_ is q for q, _c in en_mitades.get(p.id, [])):
                     continue
                 _herraje_manual(k, geo, o, u, vv, n, hm_, "resalte" if res_man else None, ex, s_p)
@@ -679,7 +699,7 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
         o = _sum(o_pan, _mul(u, base["x"]), _mul(vv, base["y"]), _mul(fuera, base["separacion"] + base["esp"] + ex * 0.8))
         k.caja(o, u, vv, n, base["ancho"], base["alto"], base["esp"], k.color(P_RUEDAS, "base_ruedas"),
                ComponentLayer.BASE_FLOOR, "Base de ruedas")
-        for i, (rx, ry) in enumerate(geo["ruedas_en_base"]):
+        for i, (rx, ry) in k.por_pieza(enumerate(geo["ruedas_en_base"]), lambda q: _id_auto(res, "rueda", q[0])):
             tipo = _tipo_i(geo, i)
             _rueda(k, geo, o, u, vv, fuera, rx, ry, tipo == "freno", ex, tipo)
         # base suelta: marco de ángulo sobre la base, con un ala parada contra el case
@@ -806,9 +826,9 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             paso = paso_ar_t
         o = _sum(ar["o"], (0, 0, desplaz.get(grupo, 0.0) if tipo != "zc" else 0.0))
         k.giro = giro_de.get(grupo)
-        d_c, d_s = len(k.caras), len(k.solidos)
+        desde = k.aqui()
         arista(o, ar["a"], ar["b"], ar["c"], ar["L"], paso, dy, ar["ala"], ar["esp"])
-        k.marcar(d_c, d_s, ar["id"], ar["color"] if k.color(paso, "aluminio") != "resalte" else "", ("aluminio",))
+        k.marcar(desde, ar["id"], ar["color"] if k.color(paso, "aluminio") != "resalte" else "", ("aluminio",))
     for es in geo.get("esquineros_case") or []:
         if es["quitar"]:
             continue
@@ -817,9 +837,9 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             continue
         k.giro = giro_de.get(grupo)
         o = _sum(es["o"], (0, 0, desplaz.get(grupo, 0.0)))
-        d_c, d_s = len(k.caras), len(k.solidos)
+        desde = k.aqui()
         esquinero(o, es["a"], es["b"], es["c"], es["pata"], es["ref"] or "")
-        k.marcar(d_c, d_s, es["id"], es["color"] if k.color(P_ESQ, "herraje") != "resalte" else "", ("herraje", "zinc", "negro"))
+        k.marcar(desde, es["id"], es["color"] if k.color(P_ESQ, "herraje") != "resalte" else "", ("herraje", "zinc", "negro"))
     k.giro = None
 
     # Juntas de las tapas de acceso laterales (juntas_acceso)
@@ -847,13 +867,13 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
     if k.visible(P_RUEDAS):
         if not base:
             hundir = (geo.get("cazoleta") or {}).get("prof", 0.0)
-            for i, (cx, cy) in enumerate(geo["ruedas"]):
+            for i, (cx, cy) in k.por_pieza(enumerate(geo["ruedas"]), lambda q: _id_auto(res, "rueda", q[0])):
                 tipo = _tipo_i(geo, i)
                 _rueda(k, geo, (0, 0, lift_pie), (1, 0, 0), (0, 1, 0), (0, 0, -1), cx, cy, tipo == "freno", ex,
                        tipo, hundir)
         if not (geo["horizontal"] or geo["frontal"]):
             art = _de_reglas(geo, "pie")
-            for cx, cy in geo["pies"]:
+            for _i, (cx, cy) in k.por_pieza(enumerate(geo["pies"]), lambda q: _id_auto(res, "pie", q[0])):
                 if art is not None:
                     _modelo_en_cara(k, art, (cx, cy, lift_pie - ex * 2.2), (1, 0, 0), (0, 1, 0), (0, 0, -1),
                                     k.color(P_RUEDAS, "rueda"))
@@ -1151,6 +1171,13 @@ def _ruedas_canto(k: _Constructor, geo: dict, ex: float, color: str) -> None:
 
 def _xyz(p: Point3D) -> Vec:
     return (p.x, p.y, p.z)
+
+
+def _id_auto(res: ResultadoTaller, tipo: str, i: int) -> str:
+    """El id del herraje de las reglas número `i` de los que quedan de ese tipo."""
+    reg = res.valores.get("herrajes_auto")
+    quedan = reg.quedan(tipo) if reg is not None else []
+    return quedan[i].id if i < len(quedan) else ""
 
 
 def _tipo_i(geo: dict, i: int) -> str:

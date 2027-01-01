@@ -26,6 +26,8 @@ class PanelPieza(QFrame):
 
     cambiado = Signal()
     cerrado = Signal()
+    ocultar = Signal()
+    agregar = Signal(str)        # artículo del catálogo para poner donde se hizo clic (sólo en los paneles)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -39,6 +41,10 @@ class PanelPieza(QFrame):
         self.lbl_titulo = QLabel()
         self.lbl_titulo.setObjectName("tituloSeccion")
         arriba.addWidget(self.lbl_titulo, 1)
+        self.btn_ocultar = QPushButton("Ocultar")
+        self.btn_ocultar.setToolTip("No dibuja esta pieza, para ver qué hay debajo. Sigue estando en el case")
+        self.btn_ocultar.clicked.connect(self.ocultar.emit)
+        arriba.addWidget(self.btn_ocultar)
         self.btn_cerrar = QToolButton()
         self.btn_cerrar.setIcon(icono("x"))
         self.btn_cerrar.setToolTip("Cerrar (Esc)")
@@ -84,13 +90,27 @@ class PanelPieza(QFrame):
         self.lbl_nota.setWordWrap(True)
         fila2.addWidget(self.lbl_nota, 2)
         lay.addLayout(fila2)
+        self.caja_agregar = QWidget()
+        fila3 = QHBoxLayout(self.caja_agregar)
+        fila3.setContentsMargins(0, 0, 0, 0)
+        fila3.setSpacing(8)
+        fila3.addWidget(QLabel("Poner donde hiciste clic:"))
+        self.cmb_agregar = QComboBox()
+        self.cmb_agregar.setMinimumWidth(240)
+        fila3.addWidget(self.cmb_agregar, 1)
+        self.btn_agregar = QPushButton("Agregar herraje")
+        self.btn_agregar.setToolTip("Pone el herraje elegido en el punto del panel donde hiciste clic. "
+                                    "Después se corre con X e Y")
+        self.btn_agregar.clicked.connect(lambda: self.agregar.emit(self.cmb_agregar.currentData() or ""))
+        fila3.addWidget(self.btn_agregar)
+        lay.addWidget(self.caja_agregar)
         self._color_otro = ""
         self.restablecer_pedido = False
         self.setVisible(False)
 
     # ------------------------------------------------------------------
     def mostrar(self, pieza: str, tipo: str, titulo: str, modelos: list, ref: str, color: str, quitar: bool,
-                puede_quitar: bool, nota: str = "") -> None:
+                puede_quitar: bool, nota: str = "", para_agregar: Optional[list] = None) -> None:
         """modelos: [(ref, texto)] con ("", "Igual que el resto (…)") primero."""
         cambio_de_pieza = pieza != self.pieza
         self.pieza, self.tipo = pieza, tipo
@@ -121,6 +141,14 @@ class PanelPieza(QFrame):
         for w in (self.cmb_modelo, self.cmb_color, self.chk_quitar, self.cmb_alcance):
             w.blockSignals(False)
         self.lbl_nota.setText(nota)
+        self.caja_agregar.setVisible(bool(para_agregar))
+        if para_agregar and [r for r, _ in para_agregar] != [self.cmb_agregar.itemData(i) for i in
+                                                             range(self.cmb_agregar.count())]:
+            elegido = self.cmb_agregar.currentData()
+            self.cmb_agregar.clear()
+            for r, texto in para_agregar:
+                self.cmb_agregar.addItem(texto, r)
+            self.cmb_agregar.setCurrentIndex(max(self.cmb_agregar.findData(elegido), 0))
         self.setVisible(True)
 
     def valores(self) -> Dict[str, Any]:
