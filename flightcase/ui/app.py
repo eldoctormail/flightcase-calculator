@@ -291,6 +291,11 @@ class FlightCaseMainWindow(QMainWindow):
                      "El case armado para abrir en Fusion, SolidWorks o FreeCAD")
         self._accion(m, "Paquete del &taller desde un .scad sin abrirlo...", "Ctrl+T", self._export_taller_pack)
         m.addSeparator()
+        self._accion(m, "Guardar todo para &otra computadora...", None, lambda: self.pasar_todo(),
+                     "Tu catálogo, estilos, biblioteca, stock y cases en un solo archivo")
+        self._accion(m, "T&raer todo de otra computadora...", None, lambda: self.traer_todo(),
+                     "Abre el archivo que guardaste en la otra computadora")
+        m.addSeparator()
         self._accion(m, "&Salir", "Ctrl+Q", self.close)
         self._update_recent_files_menu()
 
@@ -451,6 +456,23 @@ class FlightCaseMainWindow(QMainWindow):
         self.dialogo_proyectos().exec()
         self._update_recent_files_menu()
         self._actualizar()
+
+    def pasar_todo(self, ruta: str = "", preguntar: bool = True) -> Optional[str]:
+        """Guarda todos los datos y los cases de «Mis cases» en un archivo."""
+        from ..taller import proyectos as P
+        from .widgets import traspaso_widget
+        from .widgets.proyectos_widget import carpeta_proyectos
+        cases = [i.ruta for i in P.listar([carpeta_proyectos()], self._get_recent_files()) if not i.error]
+        return traspaso_widget.exportar(self, cases, ruta, preguntar)
+
+    def traer_todo(self, ruta: str = "", preguntar: bool = True):
+        """Trae los datos y los cases guardados con `pasar_todo` y deja la app al día."""
+        from .widgets import traspaso_widget
+        out = traspaso_widget.importar(self, ruta, preguntar)
+        if out is not None:
+            self.taller_widget.datos_traidos()
+            self._actualizar()
+        return out
 
     def pantalla_inicio(self, al_abrir: bool = False) -> bool:
         """La pantalla de inicio: proyecto nuevo con estilo o plantilla, Mis cases, abrir o seguir.

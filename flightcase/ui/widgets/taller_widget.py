@@ -2351,6 +2351,11 @@ class TallerWidget(QWidget):
                 w.blockSignals(False)
                 ed.poner(valor)
 
+    def datos_traidos(self) -> None:
+        """Se trajeron los datos de otra computadora: estilos, catálogo y el case abierto, al día."""
+        self._cargar_estilos()
+        self.catalogo_cambiado()
+
     def catalogo_cambiado(self) -> None:
         """Se editó el catálogo: listas de herrajes y placas al día y el case recalculado."""
         self._llenar_marcas()
