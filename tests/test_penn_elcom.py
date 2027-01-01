@@ -94,6 +94,7 @@ def test_pagina_del_fabricante():
     ("L905-915K.STEP", "L905/915K"), ("Penn Elcom L905-915K latch.step", "L905/915K"), ("h7149z.stp", "H7149Z"),
     ("W0990_V6.zip", "W0990-V6"), ("Penn Elcom-L905-915 New.STEP", "L905/915Z"), ("C1374-10.step", "C1374/10"), ("C1374.step", "C1374"),
     ("Penn Elcom-H7165-10-RP.STEP", "H7165-10EZ-RP"), ("Penn Elcom-L904-914.STEP", "L904/914Z"), ("Penn Elcom-H1064.STEP", "H1064Z"),
+    ("Penn Elcom-8579.STEP", "8579"), ("8579.step", "8579"), ("Penn Elcom-W8992-B.STEP", "W8992B"), ("Penn Elcom-w0990-80.STEP", "W0990/80"),
 ])
 def test_reconoce_el_codigo(archivo, esperado):
     filas = C.filas_actuales()
@@ -103,6 +104,7 @@ def test_reconoce_el_codigo(archivo, esperado):
 def test_reconoce_las_otras_terminaciones():
     filas = C.filas_actuales()
     assert {filas[i]["ref"] for i in modelos3d.reconocer("L905-915K.step", filas)} == {"L905/915K", "L905/915Z"}
+    assert modelos3d.reconocer("pieza18579b.step", filas) == []     # un código corto, sólo si está separado
     assert modelos3d.reconocer("pieza1.step", filas) == [] and modelos3d.reconocer(".step", filas) == []
 
 
@@ -122,6 +124,23 @@ def test_detecta_como_va_puesta_la_pieza(tmp_path):
 def test_la_manija_queda_con_la_bisagra_arriba(tmp_path, bisagra, giro):
     _cargar(tmp_path, H7149Z=MANIJA + [(-80, bisagra[0], 1.2, 80, bisagra[1], 3)])
     assert next(f for f in C.filas_actuales() if f["ref"] == "H7149Z")["datos"].get("modelo_giro") == giro
+
+
+def test_al_cambiar_el_modelo_se_vuelve_a_acomodar(tmp_path):
+    """Lo que había reconocido la app se recalcula con el modelo nuevo; lo que escribió el usuario, no."""
+    def datos():
+        return next(f for f in C.filas_actuales() if f["ref"] == "H7149Z")["datos"]
+    al_reves = _girar(MANIJA + [(-80, 20, 1.2, 80, 53, 3)], (0, 1, 2), (-1, -1, 1))
+    _cargar(tmp_path, H7149Z=al_reves)
+    assert (datos()["modelo_frente"], datos().get("modelo_giro")) == ("+Z", "180")
+    acostada = _girar(MANIJA + [(-80, 20, 1.2, 80, 53, 3)], (0, 2, 1), (1, -1, 1))
+    _cargar(tmp_path, H7149Z=acostada)
+    assert datos()["modelo_frente"] == "-Y" and datos().get("modelo_giro") != "180"
+    filas = C.filas_actuales()
+    next(f for f in filas if f["ref"] == "H7149Z")["datos"]["modelo_frente"] = "+X"
+    C.guardar(filas)
+    _cargar(tmp_path, H7149Z=MANIJA)
+    assert datos()["modelo_frente"] == "+X"
 
 
 @pytest.mark.parametrize("orden,signos", [((0, 1, 2), (1, 1, 1)), ((2, 0, 1), (1, 1, 1)), ((0, 1, 2), (-1, -1, 1)),

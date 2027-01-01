@@ -377,6 +377,9 @@ def mitad_de_tapa(m: step_leer.Malla, orient: np.ndarray) -> Optional[np.ndarray
     return tapa
 
 
+_COLOCACION = ("modelo_frente", "modelo_giro", "modelo_adentro")
+
+
 def es_embutida(categoria: str, datos: Dict[str, Any]) -> bool:
     """True si el herraje se mete en un calado de la placa."""
     if categoria in ("plato", "cazoleta"):
@@ -386,21 +389,42 @@ def es_embutida(categoria: str, datos: Dict[str, Any]) -> bool:
     return categoria == "cierre" and datos.get("tipo") == "embutido"
 
 
-def poner_modelo(f: Dict[str, Any], nombre: str, m: step_leer.Malla) -> None:
-    """Le pone a un artículo su modelo, con el frente y lo que entra en la placa reconocidos por la
-    forma. Al cambiar el modelo se respeta lo que ya estaba escrito."""
+def _colocacion(f: Dict[str, Any], m: step_leer.Malla) -> Dict[str, Any]:
+    """El frente, el giro y lo que entra en la placa que reconoce la app por la forma del modelo."""
     d = f["datos"]
-    d["modelo"] = nombre
-    if f["categoria"] in ("esquinero", "conector", "extra", "rack") or d.get("modelo_frente"):
-        return
     frente, adentro = detectar(m, es_embutida(f["categoria"], d))
-    d["modelo_frente"] = frente
+    out: Dict[str, Any] = {"modelo_frente": frente}
     girar = giro_cierre if f["categoria"] == "cierre" else \
         giro_manija if f["categoria"] == "manija" and es_embutida("manija", d) else None
-    if girar and d.get("modelo_giro") is None and girar(m, frente):
-        d["modelo_giro"] = str(girar(m, frente))
-    if adentro > 0 and d.get("modelo_adentro") is None:
-        d["modelo_adentro"] = adentro
+    giro = girar(m, frente) if girar else 0
+    if giro:
+        out["modelo_giro"] = str(giro)
+    if adentro > 0:
+        out["modelo_adentro"] = adentro
+    return out
+
+
+def poner_modelo(f: Dict[str, Any], nombre: str, m: step_leer.Malla) -> None:
+    """Le pone a un artículo su modelo, con el frente y lo que entra en la placa reconocidos por la
+    forma. Al cambiar el modelo se respeta lo que escribió el usuario, pero lo que había reconocido la
+    app se vuelve a calcular: el modelo nuevo puede venir dibujado en otra posición."""
+    d = f["datos"]
+    anterior, d["modelo"] = d.get("modelo"), nombre
+    if f["categoria"] in ("esquinero", "conector", "extra", "rack"):
+        return
+    if anterior and anterior != nombre and d.get("modelo_frente"):
+        try:
+            era = _colocacion(f, cargar(str(anterior)).malla)
+        except (step_leer.ErrorStep, OSError):
+            era = None
+        if era is not None and era == {k: d[k] for k in _COLOCACION if d.get(k) not in (None, "")}:
+            for k in _COLOCACION:
+                d.pop(k, None)
+    if d.get("modelo_frente"):
+        return
+    for k, v in _colocacion(f, m).items():
+        if d.get(k) in (None, ""):
+            d[k] = v
 
 
 def punta_esquinero(m: step_leer.Malla) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -521,7 +545,10 @@ def reconocer(archivo: str, filas: Iterable[Dict[str, Any]]) -> List[int]:
             return mismos
         # el código dentro de un nombre más largo («Penn Elcom L905-915K latch»): el más largo
         # (también sin la terminación: el fabricante suele hacer un solo modelo para todos los colores)
-        dentro = [(len(x), i) for i, c in codigos for x in {c, bases[i]} if len(x) >= 5 and x in nombre]
+        # un código corto («Penn Elcom-8579») sólo vale si está separado del resto
+        palabras = set(re.split(r"[^A-Z0-9]+", os.path.basename(archivo).upper()))
+        dentro = [(len(x), i) for i, c in codigos for x in {c, bases[i]}
+                  if (len(x) >= 5 and x in nombre) or (len(x) == 4 and x.isdigit() and x in palabras)]
         if not dentro:
             return []
         largo = max(n for n, _i in dentro)
