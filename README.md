@@ -225,6 +225,10 @@ La barra de arriba de la vista tiene: acercar y alejar, qué hace el botón izqu
 
 ![Esquineros apilables negros sólo arriba, la tapa en rojo](captura-piezas-sueltas.png)
 
+### Pasar todo a otra computadora
+
+**Archivo → Guardar todo para otra computadora** junta en un solo `.zip` el catálogo con sus modelos 3D y dibujos, los estilos propios, las configuraciones por sección, la biblioteca de equipos con sus contornos, el stock, los vehículos y los cases de «Mis cases» con los logos que usan. En la otra computadora, **Archivo → Traer todo de otra computadora** lo abre y deja elegir qué traer. Lo elegido reemplaza lo que había, que antes se guarda en otro `.zip` para poder volver atrás; los cases se agregan sin pisar ninguno.
+
 ### Ícono de la app
 
 Sale de `packaging/icono/icono.svg`. Si lo cambiás, regenerá el `.ico` (Windows), el `.icns` (Mac) y el `.png` de la ventana con `python tools/generar_icono.py`.
