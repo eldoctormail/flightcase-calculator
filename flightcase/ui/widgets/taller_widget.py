@@ -1000,7 +1000,17 @@ class TallerWidget(QWidget):
         self.panel_pieza.cambiado.connect(self._pieza_cambiada)
         self.panel_pieza.cerrado.connect(lambda: self.elegir_pieza(""))
         self.vista_3d.pieza_elegida.connect(self.elegir_pieza)
+        self.panel_pieza.ocultar.connect(lambda: self._ocultar_pieza(self.panel_pieza.pieza,
+                                                                     self.panel_pieza.lbl_titulo.text()))
+        self.panel_pieza.agregar.connect(self._agregar_en_panel)
         l3d.addWidget(self.panel_pieza)
+        from .panel_herraje import PanelHerraje
+        self.panel_herraje = PanelHerraje(self)  # el herraje elegido con un clic en el 3D
+        self.panel_herraje.accion.connect(self._accion_herraje)
+        self.panel_herraje.reemplazado.connect(lambda ref: self._con_herraje(lambda w: w.reemplazar(ref)))
+        self.panel_herraje.movido.connect(lambda x, y: self._con_herraje(lambda w: w.mover_a(x, y)))
+        self.panel_herraje.cerrado.connect(lambda: self.elegir_pieza(""))
+        l3d.addWidget(self.panel_herraje)
         self.barra_datos = QFrame()
         self.barra_datos.setObjectName("barraDatos")
         bd = QHBoxLayout(self.barra_datos)
@@ -1027,6 +1037,11 @@ class TallerWidget(QWidget):
         self.lbl_oculto = QLabel()
         self.lbl_oculto.setObjectName("chip")
         bd.addWidget(self.lbl_oculto)
+        self.btn_mostrar_piezas = QPushButton("Mostrar")
+        self.btn_mostrar_piezas.setToolTip("Vuelve a dibujar las piezas que ocultaste una por una")
+        self.btn_mostrar_piezas.clicked.connect(lambda: self.panel_vista.mostrar_piezas())
+        self.btn_mostrar_piezas.setVisible(False)
+        bd.addWidget(self.btn_mostrar_piezas)
         self.btn_avisos = QPushButton()
         self.btn_avisos.setObjectName("chipAviso")
         self.btn_avisos.setCheckable(True)
@@ -1203,6 +1218,7 @@ class TallerWidget(QWidget):
         ocultas = self._vista_case.ocultas(estado)
         self.lbl_oculto.setText(("Oculto: " + ", ".join(ocultas)) if ocultas else "")
         self.lbl_oculto.setVisible(bool(ocultas))
+        self.btn_mostrar_piezas.setVisible(bool(estado.piezas_ocultas))
 
     def _cargar_estilos(self, elegir: str = "") -> None:
         from .iconos import C_PROPIO, icono
@@ -1660,6 +1676,14 @@ class TallerWidget(QWidget):
 
     def elegir_pieza(self, pid: str) -> None:
         """Clic en el 3D: muestra el cuadro de esa pieza (vacío = lo cierra)."""
+        from ...taller.piezas import tipo_de
+        self.panel_herraje.pieza = ""
+        self.panel_herraje.setVisible(False)
+        if pid and tipo_de(pid) in ("herraje", "otra"):
+            self.panel_pieza.pieza = ""
+            self.panel_pieza.setVisible(False)
+            self._elegir_herraje(pid)
+            return
         info = self._info_pieza(pid)
         if info is None:
             self.panel_pieza.pieza = ""
@@ -1667,8 +1691,87 @@ class TallerWidget(QWidget):
             self.vista_3d.set_piezas_resaltadas([])
             return
         self.panel_pieza.mostrar(pid, info["tipo"], info["titulo"], info["modelos"], info["ref"], info["color"],
-                                 info["quitar"], info["puede_quitar"], info["nota"])
+                                 info["quitar"], info["puede_quitar"], info["nota"],
+                                 self._herrajes_para_agregar() if info["tipo"] == "panel" else None)
         self.vista_3d.set_piezas_resaltadas([pid])
+
+    # ------------------------------------------------------- herrajes desde el 3D
+    def _elegir_herraje(self, pid: str) -> None:
+        """El cuadro de un herraje (o de una pieza que sólo se puede ocultar)."""
+        if pid.startswith("otra:"):
+            self.panel_herraje.mostrar_otra(pid, pid.split(":", 1)[1].rsplit(":", 1)[0])
+        elif self.herrajes.elegir(pid):
+            a = self.herrajes._auto()
+            col = self.herrajes._colocado(self.herrajes.sel)
+            titulo = a.nombre if a is not None else f"{col.nombre} (puesto a mano)"
+            self.panel_herraje.mostrar(pid, titulo, self.herrajes, a is not None and a.quitado)
+        else:
+            self.vista_3d.set_piezas_resaltadas([])
+            return
+        self.vista_3d.set_piezas_resaltadas([pid])
+
+    def _con_herraje(self, hacer) -> None:
+        """Una acción de «Herrajes a mano» sobre el herraje del cuadro, que después muestra cómo quedó."""
+        if self.herrajes.elegido != self.panel_herraje.pieza and not self.herrajes.elegir(self.panel_herraje.pieza):
+            return
+        self._leer_editores()
+        hacer(self.herrajes)
+        self.elegir_pieza(self.herrajes.elegido)
+
+    def _accion_herraje(self, accion: str) -> None:
+        ph = self.panel_herraje
+        if accion == "ocultar":
+            self._ocultar_pieza(ph.pieza, ph.lbl_titulo.text())
+        elif accion == "en_2d":
+            self.herrajes.elegir(ph.pieza)
+            self.tabs.setCurrentWidget(self.herrajes)
+        else:
+            self._con_herraje(lambda w: getattr(w, accion)())
+
+    def _ocultar_pieza(self, pid: str, nombre: str) -> None:
+        if pid:
+            self.elegir_pieza("")
+            self.panel_vista.ocultar_pieza(pid, nombre)
+
+    def _herrajes_para_agregar(self) -> List[tuple]:
+        from ...taller.herrajes_manuales import catalogo_colocable
+        from .herrajes_2d_widget import NOMBRE_CATEGORIA
+        return [(f["ref"], f"{NOMBRE_CATEGORIA.get(f['categoria'], f['categoria'])} · {f['nombre']} ({f['ref']})")
+                for f in catalogo_colocable(catalogo())]
+
+    def punto_del_clic(self, pid: str) -> Optional[tuple]:
+        """(cara, x, y) del último clic en la vista 3D sobre ese panel, como los de «Herrajes a mano»."""
+        from ...taller.geometria import _girar, _ubicador
+        clic, vista = self.vista_3d.ultimo_clic, self._vista_case
+        malla = self.vista_3d.mesh
+        cara = next((c for c in self.herrajes.caras.values() if c.panel(pid) is not None), None)
+        if cara is None:
+            return None
+        pc = cara.panel(pid)
+        px, py = pc.ancho / 2, pc.alto / 2          # sin un clic que sirva, el centro
+        if clic is not None and vista is not None and malla is not None and clic[0] < len(malla.faces) \
+                and malla.faces[clic[0]].pieza == pid and clic[0] < len(malla.origen):
+            q = self.vista_3d.punto_en_cara(clic[0], clic[1], vista.malla.faces[malla.origen[clic[0]]])
+            if q is not None:
+                geo = self.resultado.valores["geo"]
+                if geo.get("forma"):
+                    ubicar = girar = (lambda p: p)
+                else:
+                    ubicar, girar = _ubicador(geo, self.resultado.valores["ext_alto"]), _girar(geo)
+                d = [a - b for a, b in zip(q, ubicar(pc.o))]
+                px, py = (sum(a * b for a, b in zip(d, girar(e))) for e in (pc.u, pc.v))
+                px, py = min(max(px, 0), pc.ancho), min(max(py, 0), pc.alto)
+        x, y = cara.a_vista(*cara.panel_a_cara(pc, px, py))
+        return cara.id, round(x, 1), round(y, 1)
+
+    def _agregar_en_panel(self, ref: str) -> None:
+        donde = self.punto_del_clic(self.panel_pieza.pieza)
+        if not ref or donde is None:
+            return
+        self._leer_editores()
+        self.herrajes.set_cara(donde[0])
+        self.herrajes.agregar(donde[1], donde[2], ref)
+        self.elegir_pieza(self.herrajes.elegido)
 
     def _pieza_cambiada(self) -> None:
         from ...taller import piezas as PZ
@@ -1781,9 +1884,15 @@ class TallerWidget(QWidget):
         return ok
 
     def _herrajes_cambiados(self, filas: List[Any], autos: List[Any]) -> None:
+        if len(filas) < len(self.params.get("herrajes_manuales") or []):    # se corren los números de las filas
+            ocultas = self.panel_vista.estado.piezas_ocultas
+            for pid in [p for p in ocultas if p.startswith("mano:")]:
+                del ocultas[pid]
         self.params["herrajes_manuales"] = filas
         self.params["herrajes_auto"] = autos
         self.recalcular()
+        if self.panel_herraje.pieza:        # el cuadro del 3D sigue al herraje que se tocó
+            self.elegir_pieza(self.herrajes.elegido)
 
     def set_params(self, params: Dict[str, Any], ruta: Optional[str] = None) -> None:
         """Pone otro case en la ventana. Si trae un dato que no se puede cargar, da el error y
@@ -1809,6 +1918,8 @@ class TallerWidget(QWidget):
         self.lbl_archivo.setText(os.path.basename(ruta) if ruta else "Proyecto nuevo")
         self.ruta_cambiada.emit(ruta or "")
         self._revelados.clear()
+        self.elegir_pieza("")
+        self.panel_vista.mostrar_piezas()
         self._cargar_en_editores()
         self._deshacer.clear()               # otro proyecto: el historial empieza de cero
         self._rehacer.clear()
@@ -1890,6 +2001,8 @@ class TallerWidget(QWidget):
         self._foto_actual = foto
         self._cargar_en_editores()
         self.recalcular()
+        if self.panel_herraje.pieza:        # puede haber vuelto a otro lugar, o no estar más
+            self.elegir_pieza(self.panel_herraje.pieza)
         self._avisar_historial()
 
     def recalcular(self) -> None:
@@ -2005,7 +2118,9 @@ class TallerWidget(QWidget):
                     if it and it.text().strip():
                         it.setText(etiqueta_panel(ref_de_texto(it.text()), ops))
                 ed.tabla.blockSignals(False)
-        self._llenar(self.tabla_perfiles, [[p.nombre, p.descripcion, fmt(p.largo), str(p.cantidad), p.corte]
+        from ...taller.planos.perfiles import texto_corte
+        self._llenar(self.tabla_perfiles, [[p.nombre, p.descripcion, fmt(p.largo), str(p.cantidad),
+                                            texto_corte(p.corte, p.descripcion)]
                                            for p in res.perfiles])
         self._llenar(self.tabla_herrajes, [[h.nombre, str(h.cantidad), h.detalle, h.ref] for h in res.herrajes])
         self._poner_avisos(res)

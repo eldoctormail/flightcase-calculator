@@ -100,7 +100,8 @@ class Schema3DCanvas(QOpenGLWidget):
         self.highlighted_wall_indices: set[int] = set()
         self.highlighted_labels: set[str] = set()
         self.piezas_resaltadas: set[str] = set()   # piezas elegidas con un clic
-        self._caras_np = None                      # (vértices, desde, cuántos, piezas) para elegir con un clic
+        self._caras_np = None                      # (vértices, desde, cuántos, índices) para elegir con un clic
+        self.ultimo_clic = None                    # (cara, punto de la pantalla) del último clic sobre el case
         self._apreto_en: Optional[QPointF] = None
 
         # Mouse interaction state
@@ -123,22 +124,27 @@ class Schema3DCanvas(QOpenGLWidget):
 
     def pieza_en(self, pos: QPointF) -> str:
         """La pieza (id) de la cara más de adelante bajo el mouse; "" si no hay ninguna."""
+        i = self.cara_en(pos)
+        return self.mesh.faces[i].pieza if i is not None else ""
+
+    def cara_en(self, pos: QPointF) -> Optional[int]:
+        """Índice en la malla de la cara más de adelante bajo el mouse."""
         if self.mesh is None or not self.mesh.faces:
-            return ""
+            return None
         if self._caras_np is None:
-            pts, desde, cuantos, piezas = [], [], [], []
-            for f in self.mesh.faces:
+            pts, desde, cuantos, indices = [], [], [], []
+            for i_f, f in enumerate(self.mesh.faces):
                 if len(f.vertices) < 3:
                     continue
                 desde.append(len(pts))
                 cuantos.append(len(f.vertices))
                 pts.extend((p.x, p.y, p.z) for p in f.vertices)
-                piezas.append(f.pieza)
-            self._caras_np = (np.array(pts, dtype=float).reshape(-1, 3), np.array(desde), np.array(cuantos), piezas)
-        pts, desde, cuantos, piezas = self._caras_np
+                indices.append(i_f)
+            self._caras_np = (np.array(pts, dtype=float).reshape(-1, 3), np.array(desde), np.array(cuantos), indices)
+        pts, desde, cuantos, indices = self._caras_np
         pr = self._proyectar_np(pts)
         if pr is None:
-            return ""
+            return None
         x, y = pos.x(), pos.y()
         # descarte rápido: caras cuyo rectángulo en pantalla no contiene el punto
         idx = np.repeat(np.arange(len(desde)), cuantos)
@@ -147,7 +153,7 @@ class Schema3DCanvas(QOpenGLWidget):
         np.minimum.at(xmin, idx, pr[:, 0]); np.maximum.at(xmax, idx, pr[:, 0])
         np.minimum.at(ymin, idx, pr[:, 1]); np.maximum.at(ymax, idx, pr[:, 1])
         cand = np.nonzero((xmin <= x) & (x <= xmax) & (ymin <= y) & (y <= ymax))[0]
-        mejor, prof = "", math.inf
+        mejor, prof = None, math.inf
         for i in cand:
             q = pr[desde[i]:desde[i] + cuantos[i]]
             dentro, n = False, len(q)
@@ -167,8 +173,33 @@ class Schema3DCanvas(QOpenGLWidget):
             else:
                 z = float(q[:, 2].min())
             if z < prof - 1e-7:
-                mejor, prof = piezas[i], z
+                mejor, prof = indices[i], z
         return mejor
+
+    def punto_en_cara(self, i: int, pos: QPointF, original=None) -> Optional[Tuple[float, float, float]]:
+        """El punto de la cara `i` que está bajo el mouse, en las coordenadas de `original` (la misma cara
+        antes de abrir la tapa; sin ella, donde se ve). Sale de la homografía entre la pantalla y el plano."""
+        cara = self.mesh.faces[i]
+        pr = self._proyectar_np(np.array([(p.x, p.y, p.z) for p in cara.vertices], dtype=float))
+        V = np.array([(p.x, p.y, p.z) for p in (original or cara).vertices], dtype=float)
+        if pr is None or len(V) != len(pr) or len(V) < 4:
+            return None
+        o, a = V[0], V[1] - V[0]
+        a = a / (np.linalg.norm(a) or 1.0)
+        resto = (V - o) - np.outer((V - o) @ a, a)
+        b = resto[int(np.argmax(np.linalg.norm(resto, axis=1)))]
+        b = b / (np.linalg.norm(b) or 1.0)
+        uv = np.stack([(V - o) @ a, (V - o) @ b], axis=1)
+        escala_p, escala_m = max(float(np.ptp(pr[:, :2])), 1.0), max(float(np.ptp(uv)), 1.0)
+        S, Q = (pr[:, :2] - (pos.x(), pos.y())) / escala_p, uv / escala_m
+        filas = []
+        for (x, y), (p, q) in zip(S, Q):
+            filas += [[x, y, 1, 0, 0, 0, -p * x, -p * y, -p], [0, 0, 0, x, y, 1, -q * x, -q * y, -q]]
+        h = np.linalg.svd(np.array(filas))[2][-1]
+        if abs(h[8]) < 1e-12:
+            return None
+        u, v = h[2] / h[8] * escala_m, h[5] / h[8] * escala_m      # la imagen del mouse, que es el (0, 0)
+        return tuple(float(c) for c in o + a * u + b * v)
 
     def set_perspective(self, is_perspective: bool) -> None:
         """Sets projection mode: True for Perspective, False for Parallel (Orthographic)."""
@@ -735,6 +766,8 @@ class Schema3DCanvas(QOpenGLWidget):
             if self.modo_medir and self._clic_medir(event.position()):
                 return
             self._apreto_en = event.position()
+        elif event.button() == Qt.MouseButton.RightButton:
+            self._apreto_en = event.position()
         self._last_mouse_pos = event.position().toPoint()
         self._mouse_button_down = event.button()
         self._poner_cursor(arrastrando=True)
@@ -766,10 +799,13 @@ class Schema3DCanvas(QOpenGLWidget):
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         apreto, self._apreto_en = self._apreto_en, None
-        if event.button() == Qt.MouseButton.LeftButton and apreto is not None and not self.modo_medir:
+        if event.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton) and apreto is not None \
+                and not self.modo_medir:
             d = event.position() - apreto
             if abs(d.x()) + abs(d.y()) <= self.MOVIMIENTO_CLIC:      # un clic, no un arrastre
-                self.pieza_elegida.emit(self.pieza_en(event.position()))
+                i = self.cara_en(event.position())
+                self.ultimo_clic = (i, event.position()) if i is not None else None
+                self.pieza_elegida.emit(self.mesh.faces[i].pieza if i is not None else "")
         self._last_mouse_pos = None
         self._mouse_button_down = None
         self._poner_cursor()

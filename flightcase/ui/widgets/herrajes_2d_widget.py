@@ -1183,8 +1183,51 @@ class HerrajesManualesWidget(QWidget):
             self.filas[self.sel] = replace(f, giro=(f.giro + 90) % 360)
             self._emitir()
 
-    def reemplazar(self) -> None:
-        ref = self.cmb_ref.currentData()
+    def elegir(self, pid: str) -> bool:
+        """Elige un herraje por su id de la vista 3D (el de herrajes_auto.py o "mano:<fila>") y va a su cara."""
+        idx: Any = pid
+        if pid.startswith("mano:"):
+            idx = int(pid[5:])
+            col = self._colocado(idx)
+            if col is None or not 0 <= idx < len(self.filas):
+                return False
+            cara = col.cara
+        else:
+            a = self._auto(pid)
+            c, _p = ha.cara_de(list(self.caras.values()), a) if a is not None else (None, None)
+            if c is None:
+                return False
+            cara = c.id
+        self.sel = idx
+        self.set_cara(cara)
+        self._refrescar()
+        return True
+
+    @property
+    def elegido(self) -> str:
+        """El id, para la vista 3D, del herraje elegido ("" = ninguno)."""
+        if self._auto() is not None:
+            return self.sel
+        return f"mano:{self.sel}" if self._fila() is not None else ""
+
+    def mover_a(self, x: float, y: float) -> None:
+        """Centro nuevo del herraje elegido, en la vista de su cara."""
+        if self.elegido:
+            self._movido(self.sel, x, y)
+
+    def opciones_reemplazo(self) -> Tuple[str, List[Tuple[str, str]]]:
+        """(artículo del herraje elegido, los del catálogo de su misma clase)."""
+        a, f = self._auto(), self._fila()
+        ref = a.ref if a is not None else (f.ref if f is not None else "")
+        if self.cat.existe(ref):
+            cats = {self.cat.categoria(ref)}
+        else:
+            cats = {{"cierre_acceso": "cierre"}.get(a.tipo, a.tipo)} if a is not None else set()
+        filas = [x for x in hm.catalogo_colocable(self.cat) if not cats or x["categoria"] in cats]
+        return ref, [(x["ref"], f"{x['nombre']} ({x['ref']})") for x in filas]
+
+    def reemplazar(self, ref: str = "") -> None:
+        ref = ref or self.cmb_ref.currentData()
         a = self._auto()
         if a is not None and ref != PIEZA_PROPIA:       # sale el automático y va el otro, a mano, en su lugar
             nueva = self._fila_desde(a, ref) if a.copiable and not a.quitado else None

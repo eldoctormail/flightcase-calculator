@@ -134,7 +134,7 @@ En GitHub corren solos en cada PR y en cada cambio a main (`.github/workflows/te
 - `dxf/*.dxf`: un DXF por pieza distinta, con calados (capa 0), rebajes (capa `REBAJE`) y los agujeros de remaches (`PERFORACIONES`) y tornillos (`TORNILLOS`)
 - `dxf/placas/*.dxf`: un DXF por placa entera con las piezas ya acomodadas (ver **Placas** abajo)
 - `lista_cortes.csv`, `placas.csv` y `materiales.csv` (separador `;`, se abren directo en Excel)
-- `planos.pdf`: piezas acotadas, aprovechamiento de placas, cortes de perfiles y materiales
+- `planos.pdf`: piezas acotadas, aprovechamiento de placas, cortes de perfiles (cada tramo numerado T1, T2…, dibujado con el ángulo de sus dos puntas y cuántos van en espejo; las barras llevan el mismo número) y materiales
 - `instructivo_montaje.pdf`: perspectiva explotada y pasos de armado con sus láminas 3D (`montaje/*.png`, dibujadas por la app; el aluminio y los herrajes van simplificados)
 - `case_3d.step`: el case armado en 3D para abrir en Fusion, SolidWorks o FreeCAD (ver abajo)
 
@@ -218,6 +218,10 @@ La barra de arriba de la vista tiene: acercar y alejar, qué hace el botón izqu
 - Teclado (con la vista seleccionada): flechas giran de a 5°, Mayús + flechas mueven, `+` y `-` hacen zoom, `Inicio` o `F` encuadran.
 
 **Cambiar una pieza sola**: clic en la pieza (sin arrastrar). Clic en el vacío o `✕` cierra el cuadro.
+
+**Cambiar un herraje desde el 3D**: clic (izquierdo o derecho) en cualquier manija, cierre, bisagra, rueda, pie o herraje puesto a mano. El cuadro de abajo lo corre con X e Y, lo gira, copia, espeja, quita o cambia por otro del catálogo, y **Ver la cara en 2D** lo abre en «Herrajes a mano». Para agregar uno, clic en el panel donde va, elegir el artículo y **Agregar herraje**: queda centrado en el punto del clic.
+
+**Ocultar una pieza sola**: clic en la pieza y **Ocultar**, para ver qué hay debajo. Lo oculto se nombra abajo, en la barra de datos, y **Mostrar** lo vuelve a dibujar. Es sólo de la vista: no cambia el case, la lista ni los planos.
 
 ![Esquineros apilables negros sólo arriba, la tapa en rojo](captura-piezas-sueltas.png)
 

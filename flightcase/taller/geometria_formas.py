@@ -15,7 +15,7 @@ from dataclasses import replace
 from typing import Dict, Optional, Tuple
 
 from .geometria import (Malla3D, Opciones3D, Rotulo, _bisagra, _cierre_mariposa, _Constructor, _ejes_rotulo,
-                        _gancho_cierre, _herraje_manual, _interior_3d, _manija_embutida, _manija_superficie, _mul, _tono,
+                        _gancho_cierre, _herraje_manual, _id_auto, _interior_3d, _manija_embutida, _manija_superficie, _mul, _tono,
                         _abrir_cantos, _cazoleta_partida, _contorno_calado, _de_reglas, _esquinero_modelo, _lugar_cierre, _modelo_en_cara,
                         _remache, _rueda, _ruedas_canto, _sum, tono, _COLOR_INTERIOR)
 from . import calado_partido
@@ -68,6 +68,11 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
         if manuales is not None else set()
     datos_man = {id(x): h.datos for h in manuales.colocados for x in h.calados} if manuales is not None else {}
 
+    # el herraje de cada calado y marca, como en malla_3d
+    id_man = {id(x): f"mano:{h.indice}" for h in (manuales.colocados if manuales is not None else [])
+              for x in h.calados + h.marcas}
+    id_de = lambda x: id_man.get(id(x)) or x.auto
+
     # ---- paneles ----
     for col in geo["colocaciones"]:
         p = paneles[col["id"]]
@@ -80,7 +85,7 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
         tp = col.get("esp", geo["espesor"])
         c_ = color(paso, "lid" if col["grupo"] == "tapa" else "base")
         capa = ComponentLayer.LID_WALLS if col["grupo"] == "tapa" else ComponentLayer.OUTER_BASE_WALLS
-        d_c, d_s = len(k.caras), len(k.solidos)
+        desde = k.aqui()
         if col.get("contorno"):
             k.prisma(o, u, vv, n, col["contorno"], tp, c_, capa, p.nombre)
         else:
@@ -90,7 +95,7 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
             cals = [replace(c, cy=c.cy + (col["alto_3d"] - p.alto) / 2, alto=c.alto + col["alto_3d"] - p.alto)
                     if c.borde == "y1" else c for c in cals]
         _abrir_cantos(k, o, u, vv, [c for c in cals if c.borde])
-        k.marcar(d_c, d_s, p.id, (geo.get("colores_paneles") or {}).get(p.id, "") if c_ != "resalte" else "")
+        k.marcar(desde, p.id, (geo.get("colores_paneles") or {}).get(p.id, "") if c_ != "resalte" else "")
         sol = k.solidos[-1]
         fuera = _mul(n, -1)
         if col["id"] in op.etiquetas:
@@ -101,10 +106,10 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
             for nn, h in ((k.girar(fuera), -0.5), (k.girar(n), tp + 0.5)):
                 centro = _sum(o, _mul(u, cx), _mul(vv, cy), _mul(n, h))
                 k.rotulos.append(Rotulo(op.etiquetas[col["id"]], k._p(centro, False), nn, tam, *_ejes_rotulo(nn)))
-        for c in cals:
+        for c in k.por_pieza(cals, id_de):
             x0, x1, y0, y1 = c.cx - c.ancho / 2, c.cx + c.ancho / 2, c.cy - c.alto / 2, c.cy + c.alto / 2
             k.contorno([_sum(o, _mul(fuera, 0.2), _mul(u, a), _mul(vv, b)) for a, b in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))],
-                       "profile", f"{p.nombre}: {c.tipo}")
+                       "profile", f"{p.nombre}: {c.tipo}", p.id)
             k.calados.append((p.nombre, [k._p(_sum(o, _mul(u, a), _mul(vv, b)), False)
                                          for a, b in _contorno_calado(c)]))
             sol.agujeros.append(k.calados[-1][1])
@@ -121,10 +126,10 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
                     continue
                 _manija_embutida(k, o, u, vv, n, x0, y0, x1, y1, color(F_MANIJAS, _tono(geo, "manija")))
         if manuales is not None and k.visible(F_MANIJAS):
-            for h in manuales.colocados:
+            for h in k.por_pieza(manuales.colocados, lambda q: f"mano:{q.indice}"):
                 if h.panel == p.id and (h.modelo or not any(c.tipo == "manija a mano" for c in h.calados)):
                     _herraje_manual(k, geo, o, u, vv, n, h, "resalte" if op.resaltar_manuales else None, ex)
-        for m in marcas.get(p.id, []):
+        for m in k.por_pieza(marcas.get(p.id, []), id_de):
             if id(m) in a_mano:
                 continue
             if m.tipo == "manija_sup" and k.visible(F_MANIJAS):
@@ -137,7 +142,7 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
 
     # ---- perfiles de cierre, suplementos y bisagras de piano ----
     bocas = calado_partido.segmentos_junta(res.calados, geo["colocaciones"])
-    for b in geo["bloques"]:
+    for b in k.por_pieza(geo["bloques"], lambda q: q["auto"]):
         if not k.visible(b["paso"]):
             continue
         d = poner(b["mueve"])
@@ -191,7 +196,7 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
         partido = any(c.borde and c.tipo.startswith("cierre") for c in res.calados)
         abierto = op.abrir_tapa > 0 or ex > 0 or plegado
         artes = {"cierre": _de_reglas(geo, "cierre"), "bisagra": _de_reglas(geo, "bisagra")}
-        for h in geo["herrajes"]:
+        for h in k.por_pieza(geo["herrajes"], lambda q: q["auto"]):
             d = poner(h["mueve"])
             o = _sum(h["o"], d)
             col = color(F_CIERRES, "cierre" if h["tipo"] == "bisagra" else _tono(geo, "cierre"))
@@ -226,11 +231,11 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
     # ---- ruedas y pies ----
     if k.visible(F_RUEDAS):
         _ruedas_canto(k, geo, ex, color(F_RUEDAS, "herraje"))
-        for r in geo["ruedas_abajo"]:
+        for _i, r in k.por_pieza(enumerate(geo["ruedas_abajo"]), lambda q: _id_auto(res, "rueda", q[0])):
             _rueda(k, geo, r["o"], r["u"], r["v"], (0.0, 0.0, -1.0), r["x"], r["y"], r["freno"], ex,
                    "freno" if r["freno"] else "giratoria")
         art_pie = _de_reglas(geo, "pie")
-        for c in geo["pies_abajo"]:
+        for _i, c in k.por_pieza(enumerate(geo["pies_abajo"]), lambda q: _id_auto(res, "pie", q[0])):
             if art_pie is not None:
                 _modelo_en_cara(k, art_pie, (c[0], c[1], c[2] - ex * 2.2), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
                                 (0.0, 0.0, -1.0), color(F_RUEDAS, "rueda"))

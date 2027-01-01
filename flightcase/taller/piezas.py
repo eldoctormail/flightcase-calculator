@@ -375,7 +375,12 @@ def opciones(res) -> List[Tuple[str, str]]:
 
 
 def tipo_de(pid: str) -> str:
-    """"esquinero", "arista" o "panel"."""
+    """"esquinero", "arista", "herraje" (el id de herrajes_auto.py o "mano:<fila>"), "otra" (una pieza que
+    sólo se puede ocultar, vista.py) o "panel"."""
+    if pid.startswith("otra:"):
+        return "otra"
+    if ":" in pid:
+        return "herraje"
     if pid.startswith("esq_"):
         return "esquinero"
     if pid.startswith("ar_"):

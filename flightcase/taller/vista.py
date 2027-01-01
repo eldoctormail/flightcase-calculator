@@ -45,6 +45,7 @@ class EstadoVista:
     seccion: str = "todo"
     ocultos: Set[str] = field(default_factory=set)
     cajones: Dict[int, float] = field(default_factory=dict)     # índice del cajón (0, 1...) -> 0..1
+    piezas_ocultas: Dict[str, str] = field(default_factory=dict)     # id de cada pieza escondida sola -> nombre
 
 
 @dataclass
@@ -188,10 +189,15 @@ class VistaCase:
                 self.recorridos[i] = 0.9 * float(c.get("largo") or 0)
         self.grupos: List[_Grupo] = []
         cubiertas = [False] * len(malla.faces)
+        repetidas: Dict[str, int] = {}
         for i, so in enumerate(malla.solidos):
             caras = malla.faces[so.desde:so.hasta]
             if not caras:
                 continue
+            if not caras[0].pieza:      # perfiles, bandejas, equipos...: se pueden elegir sólo para ocultarlos
+                n = repetidas[so.nombre] = repetidas.get(so.nombre, 0) + 1
+                caras = malla.faces[so.desde:so.hasta] = [
+                    f if f.pieza else replace(f, pieza=f"otra:{so.nombre}:{n}") for f in caras]
             es_int = 0 <= malla.interior_desde <= i
             pts = [p for f in caras for p in f.vertices]
             g = _Grupo(so.desde, so.hasta, _de_que_tapa(pts, self.tapas), _categoria(so.color, so.nombre, es_int))
@@ -287,6 +293,7 @@ class VistaCase:
             out.append("cuerpo")
         nombres = dict(CATEGORIAS)
         out += [nombres[c].split(" (")[0].lower() for c, _ in CATEGORIAS if c in estado.ocultos]
+        out += [n[:1].lower() + n[1:] for n in estado.piezas_ocultas.values()]
         return out
 
     # ------------------------------------------------------------------ transformación
@@ -360,6 +367,8 @@ class VistaCase:
         ocultas = {t.numero for t in self.tapas
                    if t.numero <= len(estado.tapas_ocultas) and estado.tapas_ocultas[t.numero - 1]}
         caras: List[PolygonFace3D] = []
+        origen: List[int] = []
+        solas = estado.piezas_ocultas
         for g in self.grupos:
             if g.categoria in estado.ocultos or g.tapa in ocultas:
                 continue
@@ -371,17 +380,21 @@ class VistaCase:
                 dy = -self.recorridos.get(g.cajon, 0.0) * max(0.0, min(1.0, estado.cajones.get(g.cajon, 0.0)))
                 if g.corredera:
                     dy *= 0.5            # la corredera telescópica sale la mitad
-            for f in m.faces[g.desde:g.hasta]:
+            for i in range(g.desde, g.hasta):
+                f = m.faces[i]
+                if f.pieza in solas:
+                    continue
                 if mov is not None:
                     mover, normal = mov
                     f = replace(f, vertices=tuple(mover(p) for p in f.vertices), normal=normal(f.normal))
                 elif dy:
                     f = replace(f, vertices=tuple(Point3D(p.x, p.y + dy, p.z) for p in f.vertices))
                 caras.append(f)
+                origen.append(i)
         segmentos: List[Segment3D] = []
         if "paneles" not in estado.ocultos:
             for s, tapa in zip(m.segments, self.tapa_segmento):
-                if tapa in ocultas or (estado.seccion == "cuerpo" and tapa) or \
+                if s.pieza in solas or tapa in ocultas or (estado.seccion == "cuerpo" and tapa) or \
                         (estado.seccion == "tapas" and not tapa):
                     continue
                 hoja = 0
@@ -389,8 +402,8 @@ class VistaCase:
                     hoja = _hoja_en((s.p1, s.p2), self.tapas[tapa - 1]) or 0
                 mov = movs.get((tapa, hoja))
                 if mov is not None:
-                    s = Segment3D(mov[0](s.p1), mov[0](s.p2), s.style, s.color_group, s.label, s.wall_index)
+                    s = replace(s, p1=mov[0](s.p1), p2=mov[0](s.p2))
                 segmentos.append(s)
         # la caja de referencia es la del case cerrado: la cámara no salta al abrir una tapa
         return WireframeMesh3D(faces=caras, segments=segmentos, dimensions=list(m.dimensions) + self.cotas(estado),
-                               bounding_box=m.bounding_box)
+                               bounding_box=m.bounding_box, origen=origen)

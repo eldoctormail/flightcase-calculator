@@ -95,6 +95,12 @@ class PanelVista(QWidget):
             self.chk_ocultar[clave] = c
             lay.addWidget(c)
 
+        self.btn_mostrar_piezas = QPushButton("Mostrar las piezas ocultas")
+        self.btn_mostrar_piezas.setToolTip("Vuelve a dibujar las piezas que ocultaste una por una con un clic en el 3D")
+        self.btn_mostrar_piezas.clicked.connect(self.mostrar_piezas)
+        self.btn_mostrar_piezas.setEnabled(False)
+        lay.addWidget(self.btn_mostrar_piezas)
+
         lay.addWidget(_titulo("Aspecto"))
         self.chk_realista = QCheckBox("Colores de case real (placa y aluminio)")
         self.chk_realista.setChecked(True)
@@ -187,6 +193,17 @@ class PanelVista(QWidget):
 
     def _ocultar(self, clave: str, si: bool) -> None:
         (self.estado.ocultos.add if si else self.estado.ocultos.discard)(clave)
+        self._emitir()
+
+    def ocultar_pieza(self, pid: str, nombre: str) -> None:
+        """Deja de dibujar una pieza sola (sigue estando en el case)."""
+        self.estado.piezas_ocultas[pid] = nombre
+        self.btn_mostrar_piezas.setEnabled(True)
+        self._emitir()
+
+    def mostrar_piezas(self) -> None:
+        self.estado.piezas_ocultas.clear()
+        self.btn_mostrar_piezas.setEnabled(False)
         self._emitir()
 
     def _animar(self, clave: str, desde: float, hasta: float, poner) -> None:

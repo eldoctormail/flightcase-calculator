@@ -173,6 +173,7 @@ class _Armado:
         self.ruedas: List[Dict[str, Any]] = []
         self.pies: List[Vec] = []
         self.remaches = 0
+        self._id_junta = ""     # el cierre o la bisagra que se está ubicando: su dibujo lleva ese id
         self.auto = _hauto.Automaticos(_hauto.cambios(P))      # herrajes movidos o eliminados a mano
 
     # -- piezas --
@@ -195,21 +196,22 @@ class _Armado:
             self.aristas.append(dict(o=o, a=a, b=b, c=c, L=L, mueve=mueve, paso=paso, solo_a=solo_a))
 
     def bloque(self, o: Vec, u: Vec, v: Vec, n: Vec, a: float, b: float, c: float, color: str, etiqueta: str,
-               mueve: str = "cuerpo", paso: int = F_AROS) -> None:
+               mueve: str = "cuerpo", paso: int = F_AROS, auto: str = "") -> None:
         if a > 0.01 and b > 0.01 and c > 0.01:
             self.bloques.append(dict(o=o, u=u, v=v, n=n, a=a, b=b, c=c, color=color, etiqueta=etiqueta,
-                                     mueve=mueve, paso=paso))
+                                     mueve=mueve, paso=paso, auto=auto))
 
     def esquinero(self, o: Vec, a: Vec, b: Vec, c: Vec, mueve: str = "cuerpo", paso: int = F_ESQ) -> None:
         self.esquineros.append(dict(o=o, a=a, b=b, c=c, mueve=mueve, paso=paso))
 
     def herraje3d(self, tipo: str, o: Vec, u: Vec, v: Vec, n: Vec, x: float, ys: Tuple[float, float],
                   mueve: str = "cuerpo", d: float = 1.0) -> None:
-        self.herr.append(dict(tipo=tipo, o=o, u=u, v=v, n=n, x=x, ys=ys, mueve=mueve, d=d))
+        self.herr.append(dict(tipo=tipo, o=o, u=u, v=v, n=n, x=x, ys=ys, mueve=mueve, d=d, auto=self._id_junta))
 
     def correr(self, id_: str, ref: str, pid: str, q: float, fx, fy, largo: float) -> Optional[float]:
         """Posición a lo largo de la junta de un cierre o bisagra con el cambio del usuario; None si lo eliminó.
         `fx` y `fy` pasan de esa posición a las coordenadas del panel."""
+        self._id_junta = id_
         dx, _ = self.auto.corrimiento(id_, "x")
         q += dx / (fx(1.0) - fx(0.0))
         return q if self.auto.poner(id_, ref, pid, fx(q), fy(q), largo, 70, "x") else None
@@ -1270,7 +1272,7 @@ def _slam(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
                 ar.calados.append(Calado(pid, "cierre", px, py, w_c, h_c, cr, auto=id_))
                 ar.marcas.append(Marca(pid, "cierre", px, py, w_c, h_c, "slam", auto=id_))
                 ar.bloque(Q(a0 + px - w_c / 2, c + gap + py - h_c / 2, -1.5), u, v, fuera, w_c, h_c, 1.5, "cierre",
-                          "Cierre slam", grupo, F_CIERRES)
+                          "Cierre slam", grupo, F_CIERRES, id_)
                 n_cie_tot += 1
     if modo == "lidmaker" and "techo" in abiertas:
         # cierres mariposa en las paredes, bajo el marco lidmaker; el gancho va en el marco de la tapa
