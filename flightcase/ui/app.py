@@ -511,7 +511,9 @@ class FlightCaseMainWindow(QMainWindow):
             f"<h3>{TITULO}</h3>"
             f"<p>Versión {version()}</p>"
             f"<p>Autor: {AUTOR}</p>"
-            "<p>Cases a medida con las reglas del taller: planos, DXF, instructivo de montaje y STEP.</p>")
+            "<p>Cases a medida con las reglas del taller: planos, DXF, instructivo de montaje y STEP.</p>"
+            "<p>Modelos 3D de Penn Elcom: propiedad de Penn Elcom (penn-elcom.com), incluidos con su autorización "
+            "para este proyecto no comercial.</p>")
 
     def _asistente(self, preguntar: bool = True) -> None:
         if self.taller_widget.asistente(preguntar):

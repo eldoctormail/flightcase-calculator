@@ -319,10 +319,9 @@ El catálogo trae 61 artículos de Penn Elcom (cierres, manijas, esquineros, rue
 
 Los cierres mariposa de dos mitades (L905/915 y parecidos) llevan el calado partido en la junta: una muesca abierta en la pared del cuerpo y otra en la de la tapa, y el perfil de cierre cortado a ese ancho en cada cierre. Sale así en los DXF, las placas, los planos, el instructivo, el 3D y el STEP. Lo define la medida *Calado en la tapa* del artículo en **Catálogo…**: los mm del alto del calado que quedan del lado de la tapa. Vacía, el calado va entero en el cuerpo, como en los demás cierres embutidos.
 
-Los modelos 3D no vienen con la app, porque son de Penn Elcom y se bajan con una cuenta gratis:
+Los modelos 3D de 51 de esos artículos **vienen con la app**, ya asignados: al elegir el herraje se ve la pieza real en la vista 3D, los renders y el STEP del case. Faltan los del L908/915Z, H1080, C1385 y los ángulos, que se dibujan simplificados. Son propiedad de Penn Elcom y se incluyen con su autorización porque este es un proyecto no comercial (ver `flightcase/resources/modelos_3d/LEEME.txt`).
 
-1. En **Catálogo…**, elegí el artículo y tocá **Modelos 3D ▾ → Abrir la página del fabricante**. Bajá el modelo en formato STEP.
-2. Cuando tengas varios, tocá **Modelos 3D ▾ → Cargar varios juntos, por código…** y elegí todos los archivos (`.step` o los `.zip` como se bajan). Cada uno va al artículo que tiene su código en el nombre del archivo, y también al mismo herraje en otra terminación (zincado o negro).
+Para usar otro modelo, **Modelos 3D ▾ → Abrir la página del fabricante** lleva al de cada artículo, y **Modelos 3D ▾ → Cargar varios juntos, por código…** acepta los `.step` o los `.zip` como se bajan. Cada uno va al artículo que tiene su código en el nombre del archivo, y también al mismo herraje en otra terminación (zincado o negro). El que cargás vos reemplaza al que viene con la app.
 
 ### Modelos 3D de los herrajes (STEP)
 
