@@ -573,6 +573,9 @@ class _Armado:
         herrajes = [Herraje(*h) for h in self.H]
         h_rem = herrajes[-1]        # los remaches van últimos
         self.a_mano(geo_base, mundo, val, herrajes, total)
+        from . import tiras as _ti
+        _ti.aplicar(P, geo_base, self.paneles, mundo, self.auto, val["manuales"], E.t, E.material, calados=self.calados,
+                    marcas=self.marcas, herrajes=herrajes, extras=extras_p, info=info, avisos=self.A)
         val["ruedas_canto"] = _rc.aplicar(P, cat, geo_base, self.paneles, *mundo, self.calados, self.marcas, herrajes,
                                           self.A, h_rem)
         return ResultadoTaller(info=info, paneles=self.paneles, calados=self.calados, marcas=self.marcas,

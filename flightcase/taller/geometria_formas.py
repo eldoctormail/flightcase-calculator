@@ -17,7 +17,7 @@ from typing import Dict, Optional, Tuple
 from .geometria import (Malla3D, Opciones3D, Rotulo, _bisagra, _cierre_mariposa, _Constructor, _ejes_rotulo,
                         _gancho_cierre, _herraje_manual, _id_auto, _interior_3d, _manija_embutida, _manija_superficie, _mul, _tono,
                         _abrir_cantos, _cazoleta_partida, _contorno_calado, _de_reglas, _esquinero_modelo, _lugar_cierre, _modelo_en_cara,
-                        _remache, _rueda, _ruedas_canto, _sum, tono, _COLOR_INTERIOR)
+                        _remache, _rueda, _ruedas_canto, _sum, _tira, tono, _COLOR_INTERIOR)
 from . import calado_partido
 from .malla import ComponentLayer, Point3D
 from .modelo import ResultadoTaller
@@ -132,6 +132,8 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
         for m in k.por_pieza(marcas.get(p.id, []), id_de):
             if id(m) in a_mano:
                 continue
+            if m.tipo == "tira" and k.visible(F_RUEDAS):
+                _tira(k, geo, p.id, o, u, vv, fuera, m, ex, color(F_RUEDAS, "base_ruedas"))
             if m.tipo == "manija_sup" and k.visible(F_MANIJAS):
                 if art_man is not None:
                     _modelo_en_cara(k, art_man, _sum(o, _mul(u, m.x), _mul(vv, m.y)), u, vv, fuera,
@@ -232,7 +234,8 @@ def malla_formas(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla
     if k.visible(F_RUEDAS):
         _ruedas_canto(k, geo, ex, color(F_RUEDAS, "herraje"))
         for _i, r in k.por_pieza(enumerate(geo["ruedas_abajo"]), lambda q: _id_auto(res, "rueda", q[0])):
-            _rueda(k, geo, r["o"], r["u"], r["v"], (0.0, 0.0, -1.0), r["x"], r["y"], r["freno"], ex,
+            sube = (geo.get("rueda_tira") or {}).get(_id_auto(res, "rueda", _i), 0.0)
+            _rueda(k, geo, (r["o"][0], r["o"][1], r["o"][2] - sube), r["u"], r["v"], (0.0, 0.0, -1.0), r["x"], r["y"], r["freno"], ex,
                    "freno" if r["freno"] else "giratoria")
         art_pie = _de_reglas(geo, "pie")
         for _i, c in k.por_pieza(enumerate(geo["pies_abajo"]), lambda q: _id_auto(res, "pie", q[0])):

@@ -15,7 +15,7 @@ from .control import NO_CORTAR
 PALABRAS: Tuple[Tuple[str, str], ...] = (
     (r"fórmula", "formulas"), (r"perfil híbrido|hibrido", "hibrido_descuento"), (r"herrajes? a mano|a mano", "herrajes_manuales"),
     (r"bandeja", "bandejas"), (r"cazoleta", "cazoletas"), (r"plato", "encastres"), (r"base de ruedas", "base_ruedas"),
-    (r"base suelta", "base_suelta"), (r"volcar|rueda", "ruedas"), (r"patín|patines", "patines"), (r"patas? de mesa", "patas_mesa"),
+    (r"[Tt]iras? de madera", "tiras"), (r"base suelta", "base_suelta"), (r"volcar|rueda", "ruedas"), (r"patín|patines", "patines"), (r"patas? de mesa", "patas_mesa"),
     (r"manija", "manijas"), (r"bisagra|puerta", "bisagras"), (r"tapa de acceso|cubierta", "acceso_lateral"),
     (r"refuerzo", "refuerzos"), (r"cierre", "cierre_margen"), (r"esquinero|cantonera", "ref_esquinero"),
     (r"cajón|cajones|corredera", "cajones"), (r"rack|riel", "rack_equipos"), (r"espuma", "espumas"), (r"forro", "forro"),

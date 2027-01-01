@@ -1,10 +1,13 @@
 """Ruedas de canto: un par en una arista de abajo, para inclinar el case y llevarlo rodando.
 
-El parámetro ``ruedas_canto`` es una lista de filas ``[lado, ref, distancia]``:
+El parámetro ``ruedas_canto`` es una lista de filas ``[lado, ref, distancia, en_esquina]``:
 
 - ``lado``: "trasera", "frente", "izq" o "der": la arista de abajo, con el case parado como se usa.
 - ``ref``: rueda del catálogo (categoría "rueda_otra").
 - ``distancia``: de la punta de la arista al centro de cada rueda, en mm; 0 = pegada al esquinero.
+- ``en_esquina``: 1 = cada rueda va en la punta, en lugar del esquinero (las ruedas de esquina).
+
+Si en «Ruedas» se elige una rueda de canto o de esquina, el case lleva un par adelante y otro atrás.
 
 Las embutidas llevan una muesca en los dos paneles que se juntan en la arista. Su medida sale del
 catálogo (``calado``: a lo largo de la arista x cuánto entra en cada cara, desde la cara de afuera).
@@ -37,13 +40,53 @@ class Resultado:
     remaches: int = 0
 
 
-def filas(P: Dict[str, Any]) -> List[Tuple[str, str, float]]:
+def filas(P: Dict[str, Any]) -> List[Tuple[str, str, float, bool]]:
     out = []
     for f in P.get("ruedas_canto") or []:
         if isinstance(f, list) and f and isinstance(f[0], str) and f[0].strip():
             d = f[2] if len(f) > 2 and isinstance(f[2], (int, float)) else 0
-            out.append((f[0].strip(), str(f[1] or "").strip() if len(f) > 1 else "", float(d)))
+            out.append((f[0].strip(), str(f[1] or "").strip() if len(f) > 1 else "", float(d),
+                        len(f) > 3 and f[3] in (1, 1.0, True)))
     return out
+
+
+def esquinas(lado: str, horizontal: bool, frontal: bool) -> List[str]:
+    """Los dos esquineros de las puntas de esa arista de abajo ("esq_xyz", como en piezas.py)."""
+    from .piezas import ubicador
+    ub = ubicador(horizontal, frontal, 1)
+    quiere = {"trasera": (1, 1), "frente": (1, 0), "izq": (0, 0), "der": (0, 1)}[lado]
+    return [f"esq_{x}{y}{z}" for z in (0, 1) for x in (0, 1) for y in (0, 1)
+            if ub((x, y, z))[2] == 0 and ub((x, y, z))[quiere[0]] == quiere[1]]
+
+
+def preparar(P: Dict[str, Any], cat: Any) -> List[str]:
+    """Antes de calcular: las ruedas de canto o de esquina elegidas como ruedas del case pasan a `ruedas_canto`, y
+    salen los esquineros que una rueda reemplaza. Cambia `P`; devuelve los avisos."""
+    from .formas import es_forma
+    avisos: List[str] = []
+    ref = str(P.get("ref_rueda") or "")
+    if P.get("ruedas") == 4 and cat.existe(ref) and cat.categoria(ref) == "rueda_otra":
+        if P.get("base_ruedas") or P.get("base_suelta"):
+            avisos.append(f"La rueda {ref} va en la esquina o en la arista del case, no en una base de ruedas: no se pone. "
+                          "Sacá la base o elegí una rueda con placa.")
+        else:
+            punta = 1 if "esquina" in cat.nombre(ref).lower() and not es_forma(P) else 0
+            P["ruedas_canto"] = list(P.get("ruedas_canto") or []) + [[lado, ref, 0, punta] for lado in ("frente", "trasera")]
+            P["ref_rueda"] = ""
+        P["ruedas"] = 0
+    sin = set()
+    for lado, ref, _d, punta in filas(P):
+        if punta and lado in LADOS and cat.existe(ref) and cat.categoria(ref) == "rueda_otra":
+            if es_forma(P):
+                avisos.append("En este tipo de case las ruedas de esquina no reemplazan al esquinero: van pegadas a él.")
+            else:
+                o = P.get("orientacion")
+                sin |= set(esquinas(lado, o == "horizontal", o == "frontal"))
+    if sin:
+        P["piezas"] = [f for f in P.get("piezas") or [] if not (isinstance(f, list) and f and f[0] in sin)] + \
+            [[pid, "", "", 1] for pid in sorted(sin)]
+    P["_esquinas_con_rueda"] = sorted(sin)
+    return list(dict.fromkeys(avisos))
 
 
 def _girar(geo: Dict[str, Any]):
@@ -74,7 +117,7 @@ def calcular(P: Dict[str, Any], cat: Any, geo: Dict[str, Any], paneles: Sequence
     abajo = hacia((0, 0, -1))
     dot = lambda a, b: sum(x * y for x, y in zip(a, b))
     cota = lambda d: next(tam[i] if d[i] > 0 else 0.0 for i in range(3) if d[i])
-    for lado, ref, dist in pedidas:
+    for lado, ref, dist, punta_ in pedidas:
         if lado not in LADOS:
             R.avisos.append(s("Ruedas de canto: el lado «", lado, "» no existe (", ", ".join(LADOS), ")."))
             continue
@@ -89,18 +132,24 @@ def calcular(P: Dict[str, Any], cat: Any, geo: Dict[str, Any], paneles: Sequence
         eje = tuple(1.0 if i == k else 0.0 for i in range(3))
         superficie = d.get("montaje") == "superficie"
         corte = d.get("calado")
+        en_esquina = punta_ and not geo.get("forma")
         ancho = float((corte or d.get("cuerpo") or [40, 0])[0])
         entra = float(corte[1]) if corte else 0.0
-        q = dist if dist > 0 else geo["esq_pata"] + CLARO + ancho / 2
+        q = ancho / 2 if en_esquina else dist if dist > 0 else geo["esq_pata"] + CLARO + ancho / 2
         L = tam[k]
         if 2 * q + ancho > L:
             R.avisos.append(s(nombre, ": en la arista ", NOMBRE_LADO[lado], " (", L, " mm) no entran dos a ", q,
                               " mm de cada punta."))
             continue
-        if q - ancho / 2 < geo["esq_pata"]:
+        if en_esquina:
+            entra = 0.0         # el recorte de la punta cambia con cada rueda y el catálogo no lo trae
+            if not superficie:
+                R.avisos.append(s(nombre, " (", ref, "): va en la esquina, en lugar del esquinero. La app no corta la placa "
+                                  "ahí: marcá el recorte con la rueda en la mano."))
+        elif q - ancho / 2 < geo["esq_pata"]:
             R.avisos.append(s(nombre, ": a ", q, " mm de la punta pisa el esquinero. Alejala a ",
                               geo["esq_pata"] + ancho / 2 + 1, " mm o más."))
-        if not corte and not superficie:
+        if not corte and not superficie and not en_esquina:
             R.avisos.append(s(nombre, " (", ref, "): el catálogo no dice qué muesca lleva y no se corta nada. Medila "
                               "con la rueda en la mano y cargala en Catálogo, «Muesca»."))
         punta = tuple(cota(abajo) * abs(abajo[i]) + cota(costado) * abs(costado[i]) for i in range(3))
@@ -130,7 +179,8 @@ def calcular(P: Dict[str, Any], cat: Any, geo: Dict[str, Any], paneles: Sequence
             R.geo.append(dict(centro=centro, eje=eje, abajo=tuple(map(float, abajo)), costado=tuple(map(float, costado)),
                               punta=tuple(punta[i] + eje[i] * c for i in range(3)), radio=r,
                               ancho=float(d.get("banda", 0) or 0) or ancho * 0.7, caja=ancho, entra=entra or r))
-        donde = f"arista de abajo {NOMBRE_LADO[lado]}, a {fmt(round(q, 1))} mm de cada punta"
+        donde = (f"arista de abajo {NOMBRE_LADO[lado]}, una en cada punta, en lugar del esquinero" if en_esquina else
+                 f"arista de abajo {NOMBRE_LADO[lado]}, a {fmt(round(q, 1))} mm de cada punta")
         detalle = donde + (f"; muesca de {fmt(ancho)} a lo largo x {fmt(entra)} mm en cada cara, y el ángulo cortado "
                            f"{fmt(ancho)} mm en cada una" if entra > 0 else "; de superficie" if superficie else "")
         previo = next((h for h in R.herrajes if h[3] == ref), None)

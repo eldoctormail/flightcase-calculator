@@ -198,7 +198,8 @@ def armar(geo: Dict[str, Any], X: float, Y: float, Z: float, gen: General, P: Di
                     if c.quitar:
                         d["quitar"] = True
                         d["descuento"] = ed
-                        avisos.append(f"{d['etiqueta']}: sin esquinero. Los ángulos llegan igual que con "
+                        if pid not in P.get("_esquinas_con_rueda", ()):
+                            avisos.append(f"{d['etiqueta']}: sin esquinero. Los ángulos llegan igual que con "
                                       "esquinero: tapá la punta o cortalos a inglete.")
                 esq.append(d)
                 por_id[pid] = d

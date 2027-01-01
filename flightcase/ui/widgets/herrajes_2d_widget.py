@@ -823,7 +823,7 @@ class HerrajesManualesWidget(QWidget):
             if pc is None or id(k) in propias or k.tipo == "rebaje" or bool(k.auto) != de_reglas:
                 continue
             r = rect_vista(pc, k.cx - k.ancho / 2, k.cy - k.alto / 2, k.cx + k.ancho / 2, k.cy + k.alto / 2)
-            out.append(dict(forma="agujero" if k.tipo == "agujero" else "calado", rect=r, radio=k.radio,
+            out.append(dict(forma="agujero" if k.tipo.startswith("agujero") else "calado", rect=r, radio=k.radio,
                             x=(r[0] + r[2]) / 2, y=(r[1] + r[3]) / 2, nombre=k.tipo, auto=k.auto))
         for m in res.marcas:
             pc = ids.get(m.panel)

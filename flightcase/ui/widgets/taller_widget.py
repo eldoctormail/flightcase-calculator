@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...paths import bundled_resource
-from ...taller import campos, configuraciones, estilos
+from ...taller import campos, configuraciones, estilos, tiras
 from ...taller.modelo import ENTEROS, CatalogoTaller, ResultadoTaller, calcular, catalogo_actual, fmt, parametros_por_defecto
 from ...taller.scad import escribir_proyecto, leer_proyecto
 from .flujo import Flujo
@@ -70,7 +70,9 @@ TABLAS: Dict[str, List[tuple]] = {
     "rack_equipos": [("Nombre", "texto", ""), ("U", "num", None), ("Fondo", "num", None), ("Peso kg", "num", 0),
                      ("Desde U", "num", 0), ("Sobresale adelante", "num", 0)],
     "ruedas_canto": [("Arista de abajo", "lado_canto", "trasera"), ("Rueda del catálogo", "canto_ref", ""),
-                     ("Distancia a la punta", "num", 0)],
+                     ("Distancia a la punta", "num", 0), ("En lugar del esquinero (1 = sí)", "num", 0)],
+    "tiras": [("Cara", "tira_cara", "abajo"), ("Cantidad (1 a 3)", "num", 2), ("Ancho", "num", 0), ("Espesor", "num", 18),
+              ("Sentido", "tira_sentido", "largo"), ("Del borde al centro", "num", 0), ("Material", "texto", "")],
     "extras": [("Artículo del catálogo", "ref", None), ("Cantidad", "num", 1)],
     "articulos_libres": [("Artículo", "texto", None), ("Cantidad", "num", 1), ("Peso de cada uno (kg)", "num", 0),
                          ("Detalle", "texto", "")],
@@ -88,14 +90,14 @@ TABLAS: Dict[str, List[tuple]] = {
 }
 
 # Tablas cuyas filas se completan con los valores por defecto de las columnas vacías
-COMPLETAR = {"ruedas_canto", "extras", "articulos_libres", "paneles_material", "forro", "piezas"}
+COMPLETAR = {"ruedas_canto", "tiras", "extras", "articulos_libres", "paneles_material", "forro", "piezas"}
 
 # Herrajes que se eligen del catálogo: categorías que se ofrecen en la lista (None = todas)
 REF_CATEGORIAS: Dict[str, Optional[tuple]] = {
     "ref_placa": ("placa",), "ref_angulo": ("angulo",), "ref_hibrido": ("hibrido",),
     "ref_cierre_macho": ("tapa_m", "hibrido"), "ref_cierre_hembra": ("tapa_h", "hibrido"),
     "ref_esquinero": ("esquinero",), "ref_cierre": ("cierre",), "ref_manija": ("manija",),
-    "ref_rueda": ("rueda",), "ref_rueda_freno": ("rueda",), "ref_rueda_fija": ("rueda",),
+    "ref_rueda": ("rueda", "rueda_otra"), "ref_rueda_freno": ("rueda",), "ref_rueda_fija": ("rueda",),
     "ref_cazoleta": ("cazoleta",), "ref_plato": ("plato",),
     "ref_remache": ("remache",), "ref_pie": ("pie",), "ref_bisagra": ("bisagra",), "ref_tope": ("tope",),
     "ref_espuma": ("espuma",), "ref_espuma_bloques": ("espuma",), "ref_escuadra": ("escuadra",),
@@ -449,6 +451,8 @@ class _EditorTabla:
                         "pieza": lambda: _DelegadoPanel(self.tabla, self.opciones_pieza),
                         "pieza_ref": lambda: _DelegadoArticulo(self.tabla, ("esquinero", "angulo", "placa")),
                         "forro_tipo": lambda: _DelegadoOpciones(self.tabla, ["alfombra", "espuma", "no"]),
+                        "tira_cara": lambda: _DelegadoOpciones(self.tabla, list(tiras.CARAS)),
+                        "tira_sentido": lambda: _DelegadoOpciones(self.tabla, list(tiras.SENTIDOS)),
                         "lado_canto": lambda: _DelegadoOpciones(self.tabla, ["trasera", "frente", "izq", "der"]),
                         "canto_ref": lambda: _DelegadoArticulo(self.tabla, ("rueda_otra",)),
                         "capa_dxf": lambda: _DelegadoOpciones(self.tabla, list(CAPAS_DE_LA_APP)),
