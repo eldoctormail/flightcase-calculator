@@ -26,6 +26,11 @@ import numpy as np
 Vec = Tuple[float, float, float]
 
 
+# los colores con nombre de la norma (DRAUGHTING_PRE_DEFINED_COLOUR)
+COLORES_STEP = {"red": 0xff0000, "green": 0x00ff00, "blue": 0x0000ff, "yellow": 0xffff00, "magenta": 0xff00ff,
+                "cyan": 0x00ffff, "black": 0x000000, "white": 0xffffff}
+
+
 class ErrorStep(ValueError):
     """El archivo no es un STEP que se pueda leer."""
 
@@ -1007,6 +1012,7 @@ class Malla:
     solidos: List[Tuple[int, np.ndarray]] = field(default_factory=list)   # (id del sólido, matriz en mm)
     escala: float = 1.0             # mm por unidad del archivo
     cortes: List[int] = field(default_factory=list)     # cuántos vértices son de cada sólido, en orden
+    colores: Optional[np.ndarray] = None    # (m,) color 0xRRGGBB de cada triángulo; -1 = el archivo no lo dice
 
     @property
     def caja(self) -> Tuple[np.ndarray, np.ndarray]:
@@ -1028,6 +1034,7 @@ class ModeloStep:
         self._aristas: Dict[int, np.ndarray] = {}
         self._no_entiendo: Dict[str, int] = {}
         self._tramos: List[Tuple[int, int]] = []
+        self._colores: Optional[Dict[int, int]] = None
         self.angulo = self._unidad_angulo()
         self.escala = self._unidad_largo()
         self.tol = 0.1
@@ -1613,20 +1620,88 @@ class ModeloStep:
             b, c = c, b
         T.append((a, b, c))
 
+    # ---------------------------------------------------------------- colores
+    def _color_de(self, r: int, visto: Tuple[int, ...] = ()) -> Optional[int]:
+        """El color de relleno (0xRRGGBB) de un estilo, siguiendo sus referencias."""
+        if r not in self.e or r in visto:
+            return None
+        e = self.e[r]
+        rgb = e.parte("COLOUR_RGB")
+        if rgb is not None:
+            v = [x for x in rgb if isinstance(x, float)][-3:]
+            if len(v) < 3:
+                return None
+            a, b, c = (int(round(255 * min(1.0, max(0.0, x)))) for x in v)
+            return a << 16 | b << 8 | c
+        hecho = e.parte("DRAUGHTING_PRE_DEFINED_COLOUR")
+        if hecho is not None:
+            return COLORES_STEP.get(str(hecho[0]).strip().lower()) if hecho else None
+        if e.es("CURVE_STYLE", "POINT_STYLE", "TEXT_STYLE", "SURFACE_STYLE_BOUNDARY"):   # las líneas, no la cara
+            return None
+        for lista in ([e.args] if e.tipo else e.partes.values()):
+            for x in _refs(lista):
+                c = self._color_de(x, visto + (r,))
+                if c is not None:
+                    return c
+        return None
+
+    def colores(self) -> Dict[int, int]:
+        """{entidad: color} de las caras, cáscaras, sólidos y representaciones que tienen uno."""
+        if self._colores is None:
+            out: Dict[int, int] = {}
+            tapados: Dict[int, int] = {}       # los que pisan a otro estilo mandan
+            for e in self.e.values():
+                si = e.parte("STYLED_ITEM") or e.parte("OVER_RIDING_STYLED_ITEM")
+                if not si or len(si) < 3 or not isinstance(si[2], Ref):
+                    continue
+                for r in _refs(si[1]):
+                    c = self._color_de(r)
+                    if c is not None:
+                        (tapados if e.es("OVER_RIDING_STYLED_ITEM") else out)[int(si[2])] = c
+                        break
+            self._colores = {**out, **tapados}
+        return self._colores
+
+    def color_solido(self, sid: int) -> int:
+        """El color del sólido entero, o el de la representación que lo contiene (-1 si no tiene)."""
+        col = self.colores()
+        if sid in col or not col:
+            return col.get(sid, -1)
+        return next((col[i] for i, r in self._reps().items()
+                     if i in col and any(isinstance(x, Ref) and int(x) == sid for x in self._items_rep(r))), -1)
+
+    def _colores_caras(self, item: Entidad) -> Dict[int, int]:
+        """{cara: color} de las caras de un sólido pintadas por su cuenta o por su cáscara."""
+        col = self.colores()
+        out: Dict[int, int] = {}
+        for i in self._capas_de(item) if col else []:
+            c = self.ent(i)
+            de = col.get(int(i))
+            if c.tipo == "ORIENTED_CLOSED_SHELL":
+                de = col.get(int(c.args[2])) if de is None else de
+                c = self.ent(c.args[2])
+            for cr in c.args[1] if c.tipo in ("CLOSED_SHELL", "OPEN_SHELL") else []:
+                x = col.get(int(cr), de)
+                if x is not None:
+                    out[int(cr)] = x
+        return out
+
     # ---------------------------------------------------------------- piezas
+    def _capas_de(self, item: Entidad) -> List[Any]:
+        """Las cáscaras de un sólido o modelo de superficies."""
+        t = item.tipo
+        if t in ("MANIFOLD_SOLID_BREP", "FACETED_BREP"):
+            return [item.args[1]]
+        if t == "BREP_WITH_VOIDS":
+            return [item.args[1]] + list(item.args[2])
+        if t == "SHELL_BASED_SURFACE_MODEL":
+            return list(item.args[1])
+        return []
+
     def _caras_de(self, item: Entidad) -> List[Any]:
         """Caras de un sólido o modelo de superficies."""
         out: List[Any] = []
-        t = item.tipo
-        if t in ("MANIFOLD_SOLID_BREP", "FACETED_BREP"):
-            capas = [item.args[1]]
-        elif t == "BREP_WITH_VOIDS":
-            capas = [item.args[1]] + list(item.args[2])
-        elif t == "SHELL_BASED_SURFACE_MODEL":
-            capas = list(item.args[1])
-        else:
-            return out
-        for cr in capas:
+        for cr in self._capas_de(item):
             c = self.ent(cr)
             if c.tipo == "ORIENTED_CLOSED_SHELL":
                 c = self.ent(c.args[2])
@@ -1755,7 +1830,8 @@ class ModeloStep:
         diag = max(float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0))), 2 * radio) * self.escala
         tol_mm = tol_mm or min(max(diag / 250.0, 0.02), 0.5)
         self.tol = tol_mm / self.escala
-        cache: Dict[int, Tuple[np.ndarray, np.ndarray, List[np.ndarray]]] = {}
+        cache: Dict[int, Tuple[np.ndarray, np.ndarray, List[np.ndarray], np.ndarray]] = {}
+        Ct: List[np.ndarray] = []
         Vt: List[np.ndarray] = []
         Tt: List[np.ndarray] = []
         At: List[np.ndarray] = []
@@ -1765,16 +1841,20 @@ class ModeloStep:
                 V: List[np.ndarray] = []
                 T: List[Tuple[int, int, int]] = []
                 usos: Dict[int, int] = {}
+                propios, del_solido = self._colores_caras(self.e[sid]), self.color_solido(sid)
+                C: List[int] = []
                 for cr in self._caras_de(self.e[sid]):
                     try:
                         self.cara(cr, V, T, usos)
                     except (ErrorStep, IndexError, TypeError, ValueError, ZeroDivisionError,
                             np.linalg.LinAlgError, RecursionError):
                         self._no("cara que no se pudo leer")
+                    C += [propios.get(int(cr), del_solido)] * (len(T) - len(C))
                 aristas = [self._aristas[a] for a, n in usos.items() if n > 0 and a in self._aristas]
                 cache[sid] = (np.array(V, dtype=float).reshape(-1, 3), np.array(T, dtype=np.int64).reshape(-1, 3),
-                              aristas)
-            V_, T_, A_ = cache[sid]
+                              aristas, np.array(C, dtype=np.int32))
+            V_, T_, A_, C_ = cache[sid]
+            Ct.append(C_)
             R, t = m[:3, :3], m[:3, 3]
             Vt.append((V_ @ R.T + t) * self.escala)
             Tt.append(T_ + n0)
@@ -1786,7 +1866,8 @@ class ModeloStep:
         if len(T) == 0:
             raise ErrorStep("no se pudo pasar ninguna cara del modelo a triángulos")
         msol = [(sid, m) for sid, m in solidos]
-        return Malla(V, T, At, avisos, msol, self.escala, [len(v) for v in Vt])
+        return Malla(V, T, At, avisos, msol, self.escala, [len(v) for v in Vt],
+                     np.concatenate(Ct))
 
     # ---------------------------------------------------------------- para copiar
     def entidades_de(self, raiz: int) -> List[int]:

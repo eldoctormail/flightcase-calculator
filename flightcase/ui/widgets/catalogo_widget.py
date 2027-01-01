@@ -490,7 +490,7 @@ class CatalogoDialog(QDialog):
             caja.addButton("Cancelar", QMessageBox.RejectRole)
             caja.exec()
             if caja.clickedButton() is quitar:
-                for k in ("modelo", "modelo_frente", "modelo_adentro", "modelo_giro"):
+                for k in ("modelo", "modelo_frente", "modelo_adentro", "modelo_giro", "modelo_color"):
                     f["datos"].pop(k, None)
                 self.filas[i] = f
                 self._guardar([f])

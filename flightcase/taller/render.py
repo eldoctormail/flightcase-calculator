@@ -181,7 +181,7 @@ def imagen(malla: Malla3D, camara: str = "0,0,0,62,0,32,0", tam: str = "1400,105
     materiales: List[int] = []
 
     def poligono(pts3: np.ndarray, normal: np.ndarray, grupo: str, agujeros: Sequence[np.ndarray] = (),
-                 plano: bool = False, material: int = MAT_NINGUNO) -> int:
+                 plano: bool = False, material: int = MAT_NINGUNO, hex_: str = "") -> int:
         ident = len(normales)
         normales.append(tuple(normal))
         lados = [pts3[(i + 1) % len(pts3)] - pts3[i] for i in range(len(pts3))]
@@ -191,7 +191,7 @@ def imagen(malla: Malla3D, camara: str = "0,0,0,62,0,32,0", tam: str = "1400,105
         gi = grupos.get(grupo, 0)
         colores_id.append(gi)
         luzf = 1.0 if plano else 0.6 + 0.45 * max(0.0, float(normal @ luz))
-        color = _rgb(paleta.get(grupo, paleta["base"])) * luzf
+        color = _rgb(hex_ or paleta.get(grupo, paleta["base"])) * luzf
         s = pantalla(pts3)
         for i in range(1, len(s) - 1):
             lienzo.triangulo(s[[0, i, i + 1]], color, ident, gi, 0.0, agujeros)
@@ -219,7 +219,8 @@ def imagen(malla: Malla3D, camara: str = "0,0,0,62,0,32,0", tam: str = "1400,105
                     continue   # cara de canto
                 sobre = q - np.outer((q - pts[0]) @ n, n)      # el calado llevado al plano de esta cara
                 agujeros.append(pantalla(sobre)[:, :2])
-        poligono(pts, n, f.color_group, agujeros, material=_material(f))
+        poligono(pts, n, f.color_group, agujeros, material=_material(f),
+                 hex_=f.color if not f.contorno else "")      # los modelos STEP con sus colores
 
     # rótulos como en rotulo(): placa blanca redondeada apoyada sobre el panel, con el texto encima
     textos = []
