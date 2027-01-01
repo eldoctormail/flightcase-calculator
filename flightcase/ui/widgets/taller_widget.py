@@ -2005,7 +2005,9 @@ class TallerWidget(QWidget):
                     if it and it.text().strip():
                         it.setText(etiqueta_panel(ref_de_texto(it.text()), ops))
                 ed.tabla.blockSignals(False)
-        self._llenar(self.tabla_perfiles, [[p.nombre, p.descripcion, fmt(p.largo), str(p.cantidad), p.corte]
+        from ...taller.planos.perfiles import texto_corte
+        self._llenar(self.tabla_perfiles, [[p.nombre, p.descripcion, fmt(p.largo), str(p.cantidad),
+                                            texto_corte(p.corte, p.descripcion)]
                                            for p in res.perfiles])
         self._llenar(self.tabla_herrajes, [[h.nombre, str(h.cantidad), h.detalle, h.ref] for h in res.herrajes])
         self._poner_avisos(res)

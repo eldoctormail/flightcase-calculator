@@ -134,7 +134,7 @@ En GitHub corren solos en cada PR y en cada cambio a main (`.github/workflows/te
 - `dxf/*.dxf`: un DXF por pieza distinta, con calados (capa 0), rebajes (capa `REBAJE`) y los agujeros de remaches (`PERFORACIONES`) y tornillos (`TORNILLOS`)
 - `dxf/placas/*.dxf`: un DXF por placa entera con las piezas ya acomodadas (ver **Placas** abajo)
 - `lista_cortes.csv`, `placas.csv` y `materiales.csv` (separador `;`, se abren directo en Excel)
-- `planos.pdf`: piezas acotadas, aprovechamiento de placas, cortes de perfiles y materiales
+- `planos.pdf`: piezas acotadas, aprovechamiento de placas, cortes de perfiles (cada tramo numerado T1, T2…, dibujado con el ángulo de sus dos puntas y cuántos van en espejo; las barras llevan el mismo número) y materiales
 - `instructivo_montaje.pdf`: perspectiva explotada y pasos de armado con sus láminas 3D (`montaje/*.png`, dibujadas por la app; el aluminio y los herrajes van simplificados)
 - `case_3d.step`: el case armado en 3D para abrir en Fusion, SolidWorks o FreeCAD (ver abajo)
 

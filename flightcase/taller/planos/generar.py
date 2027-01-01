@@ -859,24 +859,12 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
         pag += 1
 
     # ---- Perfiles ----
+    from . import perfiles as pf
+    pag = pf.hojas(pdf, d, A4, pie, fmt, pag, cantidad_cases(d))
+    nums_t = pf.numeros(d["perfiles"])
     fig = plt.figure(figsize=A4)
-    pie(fig, "Perfiles: lista de cortes y barras", pag)
-    Nc = cantidad_cases(d)
-    filas = [["Perfil", "Tramo", "Largo", "Cant." if Nc == 1 else f"C/U (x{Nc})", "Corte"]] + [
-        [p["perfil"], p["desc"], fmt(p["largo"]), str(p["cant"]) if Nc == 1 else f"{p['cant']} ({p['cant'] * Nc})",
-         "recto" if p["corte"] == "recto" else
-         ("45° en la punta larga, recto en la junta" if p["corte"] == "45/recto" else
-          "45° en el aro y 45° en la junta (plano del lateral)" if p["corte"] == "45/45L" else
-          "inglete 45° ambos extremos (plano del lateral)" if p["corte"] == "45L/45L"
-          else "inglete 45° ambos extremos")] for p in d["perfiles"]]
-    ax = fig.add_axes([0.04, 0.5, 0.92, 0.4])
-    ax.axis("off")
-    tb = ax.table(cellText=filas[1:], colLabels=filas[0], loc="upper left", cellLoc="left",
-                  colWidths=[0.2, 0.36, 0.1, 0.07, 0.27])
-    tb.auto_set_font_size(False)
-    tb.set_fontsize(9)
-    tb.scale(1, 1.4)
-    ax2 = fig.add_axes([0.04, 0.08, 0.92, 0.38])
+    pie(fig, "Perfiles: barras", pag)
+    ax2 = fig.add_axes([0.04, 0.08, 0.92, 0.82])
     ax2.axis("off")
     barra = float(info["barra"][0])
     fila_y = 0
@@ -889,17 +877,16 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
                 ax2.add_patch(patches.Rectangle((x, fila_y), t["largo"], 0.7, fc="#b9c9dd",
                                                 ec="black", lw=0.5))
                 if t["largo"] > 120:
-                    ax2.text(x + t["largo"] / 2, fila_y + 0.35, fmt(t["largo"]), ha="center",
-                             va="center", fontsize=6.5)
+                    ax2.text(x + t["largo"] / 2, fila_y + 0.35, f"{pf.numero(nums_t, t)}\n{fmt(t['largo'])}",
+                             ha="center", va="center", fontsize=6.5, linespacing=1.1)
                 x += t["largo"] + float(info["barra"][1])
             ax2.text(barra + 40, fila_y + 0.35, f"sobra {fmt(barra - x)}", va="center",
                      fontsize=7, color="#555")
             fila_y -= 1
     ax2.set_xlim(-1800, barra + 700)
     ax2.set_ylim(min(fila_y, -10) + 0.5, 1.2)
-    fig.text(0.04, 0.04, "Los perfiles de cierre se cortan a inglete: el largo es la punta larga "
-                         "(cara exterior). Alterná el sentido del inglete al cortar para aprovechar "
-                         "la barra.", fontsize=8, color="#333")
+    fig.text(0.04, 0.04, "T1, T2… es el número del tramo en la lista de cortes. Alterná el sentido del "
+                         "inglete al cortar para aprovechar la barra.", fontsize=8, color="#333")
     pdf.savefig(fig, dpi=220)  # imágenes nítidas (por defecto se bajan a 100 dpi)
     plt.close(fig)
     pag += 1
