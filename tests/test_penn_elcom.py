@@ -85,7 +85,7 @@ def test_catalogo_penn_elcom():
 def test_pagina_del_fabricante():
     por_ref = {f["ref"]: f for f in C.filas_actuales()}
     assert C.pagina(por_ref["L905/915K"])[1] and "3dcontentcentral" in C.pagina(por_ref["L905/915K"])[0]
-    url, modelo = C.pagina(por_ref["C1374"])
+    url, modelo = C.pagina(por_ref["L908/915Z"])
     assert url.startswith("https://www.penn-elcom.com/") and not modelo
     assert C.pagina(por_ref["08-1600"]) == ("", False)
 
