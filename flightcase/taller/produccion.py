@@ -42,6 +42,7 @@ def lineas_datos(res: ResultadoTaller) -> List[str]:
     out += [_linea("PERFIL", p.nombre, p.descripcion, p.largo, p.cantidad, p.corte, p.ref) for p in res.perfiles]
     out += [_linea("EXTRA", *e) for e in res.extras]
     out += [_linea("HERRAJE", h.nombre, h.cantidad, h.detalle, h.ref) for h in res.herrajes]
+    out += [_linea("NOTA", t) for t in res.valores.get("notas") or []]
     out += [_linea("PANELMAT", *m) for m in res.panelmat]
     out += [_linea("BANDEJA", *b) for b in res.bandejas]
     out += [_linea("AVISO", a) for a in res.avisos]
@@ -583,6 +584,8 @@ def _exportar(res: ResultadoTaller, carpeta: str, paq: PaqueteTaller, rotar: boo
         w.writerow(["Ref.", "Material", "Cantidad", "Detalle"])
         for fl in gen.lista_materiales(d, placas, barras):
             w.writerow([fl["ref"], fl["material"], fl["cant"], fl["detalle"]])
+        for t in d["notas"]:
+            w.writerow(["", "Nota", "", t])
     paq.archivos.append(ruta)
 
     nombre = os.path.basename(os.path.normpath(carpeta)).removeprefix("salida_") or "Flightcase"

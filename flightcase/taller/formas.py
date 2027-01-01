@@ -1454,6 +1454,8 @@ def calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     else:
         res = _plegable(P, cat)
     from . import peso as _peso
+    from .modelo import articulos_libres
+    res.herrajes += articulos_libres(P)
     res.valores["peso"] = _peso.calcular(res, P, cat)
     res.avisos += _rc.avisos_carga(res)
     return res

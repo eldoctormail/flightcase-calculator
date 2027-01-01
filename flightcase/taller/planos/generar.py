@@ -78,7 +78,7 @@ BARRA_EN_TEXTO = "\u00a6"    # una | dentro de un nombre viaja como ¦ para no c
 def parsear_datos(lineas):
     """Convierte las líneas @@TIPO|... del modo "datos" en el diccionario d."""
     d = {"info": {}, "extras": [], "panelmat": {}, "bandejas": {}, "paneles": OrderedDict(), "calados": defaultdict(list),
-         "marcas": defaultdict(list), "perfiles": [], "herrajes": [], "avisos": []}
+         "marcas": defaultdict(list), "perfiles": [], "herrajes": [], "notas": [], "avisos": []}
     for ln in lineas:
         if "@@" not in ln:
             continue
@@ -109,6 +109,8 @@ def parsear_datos(lineas):
         elif tipo == "HERRAJE":
             d["herrajes"].append(dict(nombre=resto[0], cant=int(float(resto[1])), nota=resto[2],
                                       ref=resto[3] if len(resto) > 3 else ""))
+        elif tipo == "NOTA":        # de la app: notas del case para la lista de materiales
+            d["notas"].append("|".join(resto))
         elif tipo == "BANDEJA":
             d["bandejas"][resto[0]] = dict(altura=float(resto[1]), soportes=int(float(resto[2])))
         elif tipo == "PANELMAT":
@@ -892,27 +894,39 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
     pag += 1
 
     # ---- Materiales ----
-    fig = plt.figure(figsize=A4)
-    pie(fig, "Lista de materiales", pag)
     lm = lista_materiales(d, placas, barras)
 
     def corto(t, n):
         return t if len(t) <= n else t[:n - 1] + "…"
 
     filas = [[fl["ref"], corto(fl["material"], 52), fl["cant"], corto(fl["detalle"], 64)] for fl in lm]
-    ax = fig.add_axes([0.03, 0.12, 0.94, 0.78])
-    ax.axis("off")
-    tb = ax.table(cellText=filas, colLabels=["Ref.", "Material", "Cant.", "Detalle"],
-                  loc="upper left", cellLoc="left", colWidths=[0.1, 0.38, 0.07, 0.45])
-    tb.auto_set_font_size(False)
-    tb.set_fontsize(8 if len(filas) > 16 else 9)
-    tb.scale(1, 1.45)
+    notas = [r for t in d.get("notas") or [] for r in textwrap.wrap("• " + t, 150, subsequent_indent="  ")]
+    hojas = [filas[i:i + FILAS_MATERIALES] for i in range(0, len(filas), FILAS_MATERIALES)] or [[]]
+    if notas and len(hojas[-1]) + len(notas) + 2 > FILAS_MATERIALES:
+        hojas.append([])            # las notas no entran abajo de la tabla: van en otra hoja
     Nc = cantidad_cases(d)
     nota = "Cantidades para " + (f"{Nc} cases." if Nc > 1 else "1 case.") + \
         " Las referencias son las del catálogo de herrajes y placas de la app (Taller → Catálogo)."
-    fig.text(0.03, 0.06, nota, fontsize=8, color="#333")
-    pdf.savefig(fig, dpi=220)  # imágenes nítidas (por defecto se bajan a 100 dpi)
-    plt.close(fig)
+    for n, parte in enumerate(hojas):
+        fig = plt.figure(figsize=A4)
+        pie(fig, "Lista de materiales" + (f" ({n + 1} de {len(hojas)})" if len(hojas) > 1 else ""), pag)
+        if parte:
+            ax = fig.add_axes([0.03, 0.12, 0.94, 0.78])
+            ax.axis("off")
+            tb = ax.table(cellText=parte, colLabels=["Ref.", "Material", "Cant.", "Detalle"],
+                          loc="upper left", cellLoc="left", colWidths=[0.1, 0.38, 0.07, 0.45])
+            tb.auto_set_font_size(False)
+            tb.set_fontsize(8 if len(filas) > 16 else 9)
+            tb.scale(1, 1.45)
+        if notas and n == len(hojas) - 1:
+            fig.text(0.03, 0.88 - ALTO_FILA_MATERIALES * (len(parte) + 1) - (0.03 if parte else 0), "Notas",
+                     fontsize=10, weight="bold", va="top")
+            fig.text(0.03, 0.855 - ALTO_FILA_MATERIALES * (len(parte) + 1) - (0.03 if parte else 0),
+                     "\n".join(notas), fontsize=8.5, va="top", linespacing=1.4)
+        fig.text(0.03, 0.06, nota, fontsize=8, color="#333")
+        pdf.savefig(fig, dpi=220)  # imágenes nítidas (por defecto se bajan a 100 dpi)
+        plt.close(fig)
+        pag += 1
     pdf.close()
 
 
@@ -950,6 +964,10 @@ def otros_materiales(d):
         if "largo" in m and pid in d["paneles"]:
             out.setdefault(f"{m['material']}", []).append(d["paneles"][pid]["nombre"])
     return out
+
+
+FILAS_MATERIALES = 25           # filas de la tabla por hoja
+ALTO_FILA_MATERIALES = 0.0294   # de la altura de la hoja
 
 
 def lista_materiales(d, placas, barras):

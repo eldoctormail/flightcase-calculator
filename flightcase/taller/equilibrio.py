@@ -158,7 +158,8 @@ def calcular(res: Any, catalogo: Any = None, malla: Any = None) -> Optional[Equi
     fuerzas = M @ np.linalg.pinv(M.T @ M) @ np.array([total, total * c[0], total * c[1]])
     e.apoyada = float(fuerzas.max())
     e.por_rueda = max(total / (n - 1), e.apoyada)
-    refs = [(h.ref, h.nombre) for h in res.herrajes if h.nombre.lower().startswith("rueda") and h.cantidad > 0]
+    refs = [(h.ref, h.nombre) for h in res.herrajes if h.nombre.lower().startswith("rueda") and h.cantidad > 0
+            and not h.libre]
     cargas = []
     for ref, nombre in refs:
         try:

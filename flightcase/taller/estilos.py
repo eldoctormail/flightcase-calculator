@@ -49,7 +49,7 @@ CLAVES_ESTILO = (
 NO_GUARDAR = {
     "int_ancho", "int_prof", "int_alto_cuerpo", "int_alto_tapa", "incl_alto_frente", "cantidad_cases",
     "piezas_extra", "bandejas", "equipos", "espumas", "cajones", "rack_u", "rack_equipos",
-    "herrajes_manuales", "etiquetas",
+    "herrajes_manuales", "etiquetas", "articulos_libres", "notas",
     "parte", "panel_id", "rect_w", "rect_h", "abrir_tapa", "angulo_tapa", "mostrar_perfiles",
     "explotar", "paso", "vista_parte", "resaltar_que", "resaltar_cubierta", "cubierta_abierta",
     "color_resalte",

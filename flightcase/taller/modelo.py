@@ -169,6 +169,8 @@ class Herraje:
     cantidad: int
     detalle: str
     ref: str
+    peso: Optional[float] = None    # kg de cada uno, si se cargó a mano (artículos libres)
+    libre: bool = False             # no es del case calculado: lo agregó el usuario a la lista
 
 
 @dataclass
@@ -234,6 +236,7 @@ def calcular(params: Optional[Dict[str, Any]] = None, catalogo: Optional[Catalog
     pedido = {k: P[k] for k in ("int_ancho", "int_prof", "int_alto_cuerpo", "int_alto_tapa")}
     _aj = _mi.ajustar(P, cat)
     res = _calcular(P, cat)
+    res.valores["notas"] = notas(P)
     res.valores["formulas"] = _fx
     res.valores["medida_interior"] = dict(_aj, pedido=pedido) if _aj else None
     res.valores["dxf_capas"] = list(P.get("dxf_capas") or [])
@@ -248,6 +251,25 @@ def calcular(params: Optional[Dict[str, Any]] = None, catalogo: Optional[Catalog
                             P["hibrido_descuento"], " mm las dos placas de cada arista se pisan ", round(solape, 2),
                             " mm. Medí hasta dónde entra la placa en tu perfil y corregí ese descuento."))
     return res
+
+
+def articulos_libres(P: Dict[str, Any]) -> List[Herraje]:
+    """Lo que se compra para el case y no está en el catálogo: [[artículo, cantidad, kg de cada uno, detalle], …]."""
+    out = []
+    for f in P.get("articulos_libres") or []:
+        f = list(f) if isinstance(f, (list, tuple)) else [f]
+        nombre = str(f[0]).strip() if f else ""
+        cant = f[1] if len(f) > 1 and isinstance(f[1], (int, float)) else 1
+        kg = f[2] if len(f) > 2 and isinstance(f[2], (int, float)) else 0
+        if nombre and cant > 0:
+            out.append(Herraje(nombre, math.ceil(cant), str(f[3]).strip() if len(f) > 3 and f[3] else "", "", kg or None, True))
+    return out
+
+
+def notas(P: Dict[str, Any]) -> List[str]:
+    """Las notas del case, para la lista de materiales."""
+    filas = [f[0] if isinstance(f, (list, tuple)) and f else f for f in P.get("notas") or []]
+    return [t for t in (str(f).strip() for f in filas if f) if t]
 
 
 # listas que se cargan por filas: (nombre para el aviso, datos obligatorios, columnas que son números)
@@ -1541,6 +1563,7 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
     )
     # ---- peso real (peso.py): no está en flightcase.scad ----
     from . import peso as _peso
+    res.herrajes += articulos_libres(P)
     res.valores["peso"] = _peso.calcular(res, P, cat)
     res.avisos += _rc.avisos_carga(res)
     return res

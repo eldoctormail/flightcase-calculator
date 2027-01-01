@@ -1090,7 +1090,17 @@
    {
     "nombre": "extras",
     "ayuda": "Otros artículos del catálogo para la lista de compras (asas telescópicas, argollas, tornillos, carátulas de rack…): agregá una fila, elegí el artículo y poné la cantidad.",
-    "etiqueta": "Otros artículos"
+    "etiqueta": "Otros artículos del catálogo"
+   },
+   {
+    "nombre": "articulos_libres",
+    "ayuda": "Lo que comprás para este case y no está en el catálogo (cinta, pegamento, un candado…): va a la lista de herrajes, al PDF y al CSV de materiales. La cantidad es entera (2,5 cuenta como 3) y el peso, si lo ponés, se suma al del case.",
+    "etiqueta": "Artículos que no están en el catálogo"
+   },
+   {
+    "nombre": "notas",
+    "ayuda": "Notas para el taller o para la compra, una por fila. Salen al final de la lista de materiales.",
+    "etiqueta": "Notas de la lista"
    }
   ]
  }

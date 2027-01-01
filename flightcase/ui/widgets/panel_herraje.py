@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, Q
                                QVBoxLayout, QWidget)
 
 from .flujo import Flujo
+from .herrajes_2d_widget import MEDIR_DESDE
 from .iconos import icono
 
 ACCIONES = (("girar", "Girar"), ("copiar", "Copiar"), ("espejar", "Espejar"), ("quitar", "Quitar"),
@@ -22,7 +23,8 @@ class PanelHerraje(QFrame):
 
     accion = Signal(str)            # clave de ACCIONES, "ocultar" o "en_2d"
     reemplazado = Signal(str)       # referencia del catálogo
-    movido = Signal(float, float)   # centro nuevo en la cara
+    movido = Signal(float, float)   # lugar nuevo en la cara, del punto que dice «Medir desde»
+    desde_cambiado = Signal(int)
     cerrado = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -60,13 +62,20 @@ class PanelHerraje(QFrame):
         self.cmb_ref.setPlaceholderText("Elegí un artículo del catálogo")
         self.cmb_ref.activated.connect(self._ref_elegida)
         fila.addWidget(self.cmb_ref, 1)
+        self.cmb_desde = QComboBox()
+        for clave, texto in MEDIR_DESDE:
+            self.cmb_desde.addItem(texto, clave)
+        self.cmb_desde.setToolTip("Qué punto del herraje ubican X e Y")
+        self.cmb_desde.activated.connect(self.desde_cambiado.emit)
+        fila.addWidget(QLabel("Medir desde:"))
+        fila.addWidget(self.cmb_desde)
         self.sp_x, self.sp_y = QDoubleSpinBox(), QDoubleSpinBox()
         for letra, sp, ayuda in (("X", self.sp_x, "desde el borde izquierdo"), ("Y", self.sp_y, "desde abajo")):
             sp.setRange(-10000, 10000)
             sp.setDecimals(1)
             sp.setSuffix(" mm")
             sp.setKeyboardTracking(False)
-            sp.setToolTip(f"Centro del herraje {ayuda} de la cara, vista desde afuera")
+            sp.setToolTip(f"Lugar del herraje {ayuda} de la cara, vista desde afuera")
             sp.valueChanged.connect(lambda *_: self.movido.emit(self.sp_x.value(), self.sp_y.value()))
             fila.addWidget(QLabel(letra))
             fila.addWidget(sp)
@@ -110,6 +119,7 @@ class PanelHerraje(QFrame):
             self.cmb_ref.addItem(texto, r)
         self.cmb_ref.setCurrentIndex(self.cmb_ref.findData(ref))
         self.cmb_ref.setEnabled(w.botones["reemplazar"].isEnabled())
+        self.cmb_desde.setCurrentIndex(w.cmb_desde.currentIndex())
         for mio, suyo in ((self.sp_x, w.sp_x), (self.sp_y, w.sp_y)):
             mio.blockSignals(True)
             mio.setValue(suyo.value())
