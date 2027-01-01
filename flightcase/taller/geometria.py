@@ -670,8 +670,11 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
                 else:
                     _gancho_cierre(k, o, u, vv, n, m.x, ys, s_m, col_c)
             elif m.tipo == "rueda" and (geo["horizontal"] or geo["frontal"]) and not geo["base"] and k.visible(P_RUEDAS):
-                _rueda(k, geo, o, u, vv, fuera, m.x, m.y, m.texto == "freno", ex,
+                sube = (geo.get("rueda_tira") or {}).get(m.auto, 0.0)
+                _rueda(k, geo, _sum(o, _mul(fuera, sube)), u, vv, fuera, m.x, m.y, m.texto == "freno", ex,
                        "fija" if m.texto == "fija" else "", (geo.get("cazoleta") or {}).get("prof", 0.0))
+            elif m.tipo == "tira" and k.visible(P_RUEDAS):
+                _tira(k, geo, p.id, o, u, vv, fuera, m, ex, k.color(P_RUEDAS, "base_ruedas"))
             elif m.tipo == "pie" and (geo["horizontal"] or geo["frontal"]) and k.visible(P_RUEDAS):
                 k.caja(_sum(o, _mul(u, m.x - geo["pie_d"] / 2), _mul(vv, m.y - geo["pie_d"] / 2)), u, vv, fuera,
                        geo["pie_d"], geo["pie_d"], geo["pie_h"] + ex * 2.2, k.color(P_RUEDAS, "herraje"),
@@ -869,7 +872,8 @@ def malla_3d(res: ResultadoTaller, op: Optional[Opciones3D] = None) -> Malla3D:
             hundir = (geo.get("cazoleta") or {}).get("prof", 0.0)
             for i, (cx, cy) in k.por_pieza(enumerate(geo["ruedas"]), lambda q: _id_auto(res, "rueda", q[0])):
                 tipo = _tipo_i(geo, i)
-                _rueda(k, geo, (0, 0, lift_pie), (1, 0, 0), (0, 1, 0), (0, 0, -1), cx, cy, tipo == "freno", ex,
+                sube = (geo.get("rueda_tira") or {}).get(_id_auto(res, "rueda", i), 0.0)
+                _rueda(k, geo, (0, 0, lift_pie - sube), (1, 0, 0), (0, 1, 0), (0, 0, -1), cx, cy, tipo == "freno", ex,
                        tipo, hundir)
         if not (geo["horizontal"] or geo["frontal"]):
             art = _de_reglas(geo, "pie")
@@ -1169,6 +1173,13 @@ def _ruedas_canto(k: _Constructor, geo: dict, ex: float, color: str) -> None:
                    "Canto con rueda", lados=24)
 
 
+def _tira(k: _Constructor, geo: dict, panel: str, o: Vec, u: Vec, v: Vec, fuera: Vec, m: Any, ex: float,
+          color: str) -> None:
+    """Una tira de madera atornillada por fuera de un panel (tiras.py)."""
+    esquina = _sum(o, _mul(u, m.x - m.ancho / 2), _mul(v, m.y - m.alto / 2), _mul(fuera, ex * 1.1))
+    k.caja(esquina, u, v, fuera, m.ancho, m.alto, geo["tiras"][panel], color, ComponentLayer.BASE_ALU, "Tira de madera")
+
+
 def _xyz(p: Point3D) -> Vec:
     return (p.x, p.y, p.z)
 
@@ -1431,6 +1442,7 @@ def _herraje_manual(k: _Constructor, geo: dict, o: Vec, u: Vec, v: Vec, n: Vec, 
             return
     if h.forma == "rueda":
         d = h.datos
+        o = _sum(o, _mul(fuera, (geo.get("rueda_tira") or {}).get(f"mano:{h.indice}", 0.0)))
         g2 = dict(geo, rueda_placa=list(d.get("placa") or [h.pw, h.ph]),
                   rueda_diametro=float(d.get("diametro", 100)), rueda_alto=float(d.get("alto", 0)),
                   rueda_dims=None, modelos=None)

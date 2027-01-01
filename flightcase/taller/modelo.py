@@ -231,6 +231,9 @@ def calcular(params: Optional[Dict[str, Any]] = None, catalogo: Optional[Catalog
                if _piezas.tipo_de(c.pieza) == "panel" and c.ref]
     if _pan_pz:
         P["paneles_material"] = list(P.get("paneles_material") or []) + _pan_pz
+    # ---- ruedas de canto o de esquina (ruedas_canto.py): las elegidas como ruedas del case y las que van en la punta ----
+    from . import ruedas_canto as _rcanto
+    _av_canto = _rcanto.preparar(P, cat)
     # ---- medida interior de metal a metal (medida_interior.py); no está en flightcase.scad ----
     from . import medida_interior as _mi
     pedido = {k: P[k] for k in ("int_ancho", "int_prof", "int_alto_cuerpo", "int_alto_tapa")}
@@ -240,7 +243,7 @@ def calcular(params: Optional[Dict[str, Any]] = None, catalogo: Optional[Catalog
     res.valores["formulas"] = _fx
     res.valores["medida_interior"] = dict(_aj, pedido=pedido) if _aj else None
     res.valores["dxf_capas"] = list(P.get("dxf_capas") or [])
-    res.avisos[:0] = _fx.avisos
+    res.avisos[:0] = _fx.avisos + _av_canto
     res.avisos += _mi.avisos_paso(P, cat)
     from .control import avisos_control, avisos_medidas, solape_hibrido
     res.avisos[:0] = avisos_medidas(P, res)
@@ -1506,6 +1509,11 @@ def _calcular(P: Dict[str, Any], cat: CatalogoTaller) -> ResultadoTaller:
         h_rem.cantidad += math.ceil(_apo.remaches * 1.1)
         h_rem.detalle = s(h_rem.detalle, " (incluye soportes de patas)")
     geo["apoyos"] = _apo.geo or None
+
+    # ---- tiras de madera (tiras.py): no están en flightcase.scad ----
+    from . import tiras as _ti
+    _ti.aplicar(P, geo, paneles, (ext_ancho, ext_prof, ext_alto), _auto, manuales, E_placa_esp, E_placa_material,
+                calados=calados, marcas=marcas, herrajes=herrajes, extras=extras_p, info=info, avisos=A)
 
     # ---- ruedas de canto (ruedas_canto.py): no están en flightcase.scad ----
     from . import ruedas_canto as _rc

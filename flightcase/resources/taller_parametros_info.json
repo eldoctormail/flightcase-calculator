@@ -594,8 +594,13 @@
   "parametros": [
    {
     "nombre": "ruedas_canto",
-    "etiqueta": "Ruedas de canto",
-    "ayuda": "Un par de ruedas en una arista de abajo, para inclinar el case y llevarlo rodando. Elegí el lado, la rueda del catálogo y a cuánto va de cada punta (0 = pegada al esquinero). Las embutidas llevan una muesca en los dos paneles de esa arista: salen en el DXF y en los planos."
+    "etiqueta": "Ruedas de canto y de esquina",
+    "ayuda": "Un par de ruedas en una arista de abajo, para inclinar el case y llevarlo rodando. Elegí el lado, la rueda del catálogo y a cuánto va de cada punta (0 = pegada al esquinero). Las embutidas llevan una muesca en los dos paneles de esa arista: salen en el DXF y en los planos. Con 1 en la última columna, cada rueda va en la punta en lugar del esquinero."
+   },
+   {
+    "nombre": "tiras",
+    "etiqueta": "Tiras de madera",
+    "ayuda": "Tablas atornilladas por fuera de una cara, para fijar las ruedas o reforzarla: hasta 3 por cara. Con ruedas abajo, se ponen solas debajo de ellas y el case queda más alto. Ancho 0 = según la rueda; distancia 0 = automática; sentido largo o corto, según el lado de la placa. Salen en la lista de corte con sus tornillos."
    },
    {
     "nombre": "patines",

@@ -653,6 +653,15 @@ def generar_pdf(ruta, d, piezas, placas, barras, render_png, apilado_png=None, e
                 x0, y0 = m["x"] - m["w"] / 2, m["y"] - m["h"] / 2
                 ax.add_patch(patches.Rectangle((x0, y0), m["w"], m["h"], fc="none", ec=MARCA,
                                                lw=0.9, ls="--"))
+        tiras = sorted([m for m in pz["marcas"] if m["tipo"] == "tira"], key=lambda m: (m["x"], m["y"]))
+        for m in tiras:
+            ax.add_patch(patches.Rectangle((m["x"] - m["w"] / 2, m["y"] - m["h"] / 2), m["w"], m["h"], fc="none", ec=MANUAL,
+                                           lw=0.9, ls="--"))
+        if tiras:
+            notas.append(f"Tiras de madera (azul, por la cara exterior): {fmt(tiras[0]['w'])} x {fmt(tiras[0]['h'])} mm, "
+                         f"centros: {centros(tiras, 'x', 'y')}. Sus tornillos (azul, Ø5) van de adentro hacia la tira"
+                         + ("; los agujeros de las ruedas se repiten en la tira: marcalos desde la placa."
+                            if any(m["tipo"] == "rueda" for m in pz["marcas"]) else "."))
         acc = sorted([m for m in pz["marcas"] if m["tipo"] == "cierre_acceso"], key=lambda m: m["y"])
         for i, m in enumerate(acc):
             ax.plot([0, w], [m["y"]] * 2, color=MARCA, lw=0.7, ls="-.")

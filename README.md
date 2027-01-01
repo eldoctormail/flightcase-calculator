@@ -312,6 +312,13 @@ En los tipos especiales (rack inclinado, funda, plegable, tapas slam y base de r
 
 **Ruedas → Ruedas de canto** pone un par en una arista de abajo (atrás, adelante o a un lado) para inclinar el case y llevarlo rodando. Las embutidas llevan una muesca en los dos paneles de la arista, que sale en el DXF y en los planos. La medida de la muesca está en el catálogo; si el fabricante no la publica, la app avisa y no corta nada hasta que la cargues.
 
+Con 1 en **En lugar del esquinero**, cada rueda va en la punta y saca el esquinero de ahí. La app no corta la placa en esa esquina: el recorte se marca con la rueda. Si en **Ruedas** se elige una rueda de canto o de esquina como rueda del case, van cuatro: un par adelante y otro atrás.
+
+### Tiras de madera
+
+**Ruedas → Tiras de madera** pone hasta 3 tablas por fuera de una cara. Con ruedas en esa cara, se ubican solas debajo de ellas, el case queda más alto y los bulones, más largos. Cada tira llega hasta el aluminio y sale en la lista de corte, con sus tornillos, y dibujada en el plano de la placa.
+
+
 Lo que se pone a mano sale en los calados de los paneles y sus DXF (marcas en la capa `MARCA`, logos grabados en `GRABADO`), la lista de herrajes y materiales (con sus remaches), la vista 3D, `planos.pdf` (en azul, con el centro acotado) y un paso del instructivo. Se guarda en el `.scad` como `herrajes_manuales = [[ref, cara, x, y, giro, espejo, ancho, alto, archivo, modo], ...]`; la app avisa si un herraje pisa el aluminio, se sale del panel o choca con otro calado.
 
 **Mover o eliminar los automáticos.** Los herrajes que pone la app (en gris: manijas, cierres, bisagras, ruedas, pies, platos de apilado y cierres de la tapa de acceso) se eligen, se arrastran y se ubican con X/Y igual que los puestos a mano, y se eliminan con **Quitar** o Supr. Los movidos quedan en verde y los eliminados, con una cruz roja punteada. **Volver a lo calculado** deja el elegido donde lo pone la app y **Restaurar todos** hace lo mismo con todos los del case. Los cierres y bisagras sólo se corren a lo largo de su junta. **Girar** da un cuarto de vuelta a una manija, **Espejar** repite el cambio en el herraje de la cara de enfrente y **Reemplazar** saca el automático y pone en su lugar el artículo elegido arriba, como herraje a mano (no en ruedas con base o cazoleta). Se guarda como `herrajes_auto = [[herraje, dx, dy, eliminado, girado], ...]`: es el corrimiento en mm desde la posición calculada, así que si cambia la medida del case la app reubica el herraje y le suma lo mismo. No se aplica en racks inclinados, fundas, baúles plegables, tapas slam ni tablas con ruedas.
